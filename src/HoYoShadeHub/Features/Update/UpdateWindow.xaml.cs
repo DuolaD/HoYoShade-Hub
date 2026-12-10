@@ -147,7 +147,7 @@ public sealed partial class UpdateWindow : WindowEx
 
         var tasks = serversToUpdate.Select(async server =>
         {
-            long latency = await CloudProxyManager.PingServerAsync(server.ServerIndex, httpClient);
+            long latency = await LauncherUpdateProxyManager.PingServerAsync(server.ServerIndex, httpClient);
             if (latency >= 0)
             {
                 server.LatencyText = $"{latency}ms";
@@ -576,7 +576,7 @@ public sealed partial class UpdateWindow : WindowEx
                         // Ping check for Auto Select
                         if (serverIndex == -1)
                         {
-                            long ping = await CloudProxyManager.PingServerAsync(currentServerIndex, httpClient);
+                            long ping = await LauncherUpdateProxyManager.PingServerAsync(currentServerIndex, httpClient);
                             if (ping < 0)
                             {
                                 _logger.LogWarning("Server {ServerIndex} ping failed, skipping.", currentServerIndex);

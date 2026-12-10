@@ -140,6 +140,14 @@ public class CloudProxyManager
                 .ToArray();
         }
 
+        return await PingFastestAsync(pingUrls, httpClient);
+    }
+
+    /// <summary>
+    /// Pings all URLs at the same time and returns the latency of the first one that answers, or -1 if none does.
+    /// </summary>
+    internal static async Task<long> PingFastestAsync(string[] pingUrls, HttpClient httpClient)
+    {
         if (pingUrls.Length == 0)
         {
             return -1;
