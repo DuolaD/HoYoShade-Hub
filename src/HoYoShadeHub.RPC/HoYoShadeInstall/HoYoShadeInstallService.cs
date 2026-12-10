@@ -1331,6 +1331,10 @@ public class HoYoShadeInstallService
 
         startInfo.ArgumentList.Add("--ech");
         startInfo.ArgumentList.Add("true");
+        // The bundled curl (OpenSSL build) ships no CA bundle: use the Windows certificate store, as
+        // EchFallbackHttpMessageHandler does. Without it every TLS handshake, including the one to the DoH
+        // server, fails certificate verification and the download always fails.
+        startInfo.ArgumentList.Add("--ca-native");
         if (!string.IsNullOrWhiteSpace(dohUrl))
         {
             startInfo.ArgumentList.Add("--doh-url");
