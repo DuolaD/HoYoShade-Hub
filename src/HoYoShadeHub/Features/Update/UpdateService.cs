@@ -179,7 +179,13 @@ internal class UpdateService
     private CancellationTokenSource? _cancellationTokenSource;
 
 
-    public async Task StartUpdateAsync(ReleaseInfoDetail release, string? proxyUrl = null)
+    /// <summary>
+    /// Runs one update attempt through the RPC process. When it returns, <see cref="State"/> is
+    /// <see cref="UpdateState.Finish"/>, <see cref="UpdateState.Error"/> (worth trying another server),
+    /// <see cref="UpdateState.NotSupport"/>, or <see cref="UpdateState.Stop"/> (cancelled by the user).
+    /// </summary>
+    /// <param name="cancellationToken">Cancels this attempt, like <see cref="StopUpdate"/>.</param>
+    public async Task StartUpdateAsync(ReleaseInfoDetail release, string? proxyUrl = null, CancellationToken cancellationToken = default)
     {
         if (_isUpdating || UpdateFinished)
         {
@@ -191,7 +197,7 @@ internal class UpdateService
             ClearState();
             _isUpdating = true;
             _cancellationTokenSource?.Dispose();
-            _cancellationTokenSource = new CancellationTokenSource();
+            _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             State = UpdateState.Pending;
             if (!AppConfig.IsPortable)
             {
@@ -205,11 +211,23 @@ internal class UpdateService
             {
                 UpdateFinished = true;
             }
-            else if (State is not UpdateState.Finish and not UpdateState.Error)
+            else if (_cancellationTokenSource.IsCancellationRequested)
             {
-                _logger.LogWarning("Update stopped with unexpected state: {state}", State);
                 State = UpdateState.Stop;
+                ErrorMessage = null;
             }
+            else if (State is UpdateState.Pending or UpdateState.Downloading)
+            {
+                // The RPC stream ended without a final state; treat it as a failure so another server can be tried.
+                _logger.LogWarning("Update stream ended with unexpected state: {state}", State);
+                State = UpdateState.Error;
+            }
+        }
+        catch (Exception ex) when (_cancellationTokenSource?.IsCancellationRequested ?? false)
+        {
+            _logger.LogInformation(ex, "Update cancelled");
+            State = UpdateState.Stop;
+            ErrorMessage = null;
         }
         catch (Exception ex)
         {
@@ -257,6 +275,13 @@ internal class UpdateService
                 Progress_DownloadBytes = progress.DownloadBytes;
                 ErrorMessage = progress.ErrorMessage;
             }
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+        {
+            // Window closed or update cancelled: the gRPC call ends with StatusCode.Cancelled, which is not an error.
+            _logger.LogInformation(ex, "Update cancelled");
+            State = UpdateState.Stop;
+            ErrorMessage = null;
         }
         catch (Exception ex)
         {

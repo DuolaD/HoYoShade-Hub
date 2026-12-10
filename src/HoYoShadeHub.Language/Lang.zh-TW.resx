@@ -181,6 +181,9 @@
   <data name="UpdateService_CannotUpdateAutomatically" xml:space="preserve">
     <value>無法自動更新</value>
   </data>
+  <data name="UpdateService_AllUpdateServersUnreachable" xml:space="preserve">
+    <value>無法連線到任何更新伺服器，請檢查網路連線或選擇其他下載伺服器。</value>
+  </data>
   <data name="GameSettingPage_Custom" xml:space="preserve">
     <value>自訂</value>
   </data>

@@ -25,6 +25,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.Graphics;
 using Windows.System;
@@ -53,6 +54,11 @@ public sealed partial class UpdateWindow : WindowEx
 
 
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _timer;
+
+    /// <summary>
+    /// Cancelled when the window closes, so an update that is still running stops and no further server is tried.
+    /// </summary>
+    private readonly CancellationTokenSource _windowClosedCts = new();
 
 
 
@@ -288,6 +294,7 @@ public sealed partial class UpdateWindow : WindowEx
     {
         _timer.Stop();
         _timer.Tick -= _timer_Tick;
+        _windowClosedCts.Cancel();
         _updateService.StopUpdate();
         WeakReferenceMessenger.Default.UnregisterAll(this);
         this.Closed -= UpdateWindow_Closed;
@@ -561,62 +568,28 @@ public sealed partial class UpdateWindow : WindowEx
                     _timer.Start();
 
                     int serverIndex = SelectedDownloadServer?.ServerIndex ?? -1;
-                    int[] serverSequence;
-                    if (serverIndex == -1) {
-                        serverSequence = CloudProxyManager.GetAutoSelectFallbackSequence(true);
-                    } else {
-                        serverSequence = new[] { serverIndex };
-                    }
-
-                    bool success = false;
                     var httpClient = AppConfig.GetService<System.Net.Http.HttpClient>();
 
-                    foreach (var currentServerIndex in serverSequence)
+                    // Stops on finish, NotSupport, user cancel or window close; only other failures move on to the next proxy/server.
+                    var result = await PortableUpdateRunner.RunAsync(
+                        _updateService,
+                        NewVersion,
+                        serverIndex,
+                        (index, ct) => LauncherUpdateProxyManager.PingServerAsync(index, httpClient).WaitAsync(ct),
+                        () =>
+                        {
+                            ErrorMessage = null;
+                            if (!_timer.IsRunning) _timer.Start();
+                        },
+                        _logger,
+                        _windowClosedCts.Token);
+
+                    if (result.Outcome is PortableUpdateOutcome.Failed && !_windowClosedCts.IsCancellationRequested)
                     {
-                        // Ping check for Auto Select
-                        if (serverIndex == -1)
-                        {
-                            long ping = await LauncherUpdateProxyManager.PingServerAsync(currentServerIndex, httpClient);
-                            if (ping < 0)
-                            {
-                                _logger.LogWarning("Server {ServerIndex} ping failed, skipping.", currentServerIndex);
-                                continue;
-                            }
-                        }
-
-                        string?[] proxies = currentServerIndex == 1 ? new string?[] { null } : LauncherUpdateProxyManager.GetAllProxiesForServer(currentServerIndex).OrderBy(_ => Random.Shared.Next()).ToArray();
-                        if (proxies.Length == 0)
-                        {
-                            proxies = new string?[] { null };
-                        }
-
-                        foreach (var proxyUrl in proxies)
-                        {
-                            try
-                            {
-                                ErrorMessage = null;
-                                if (!_timer.IsRunning) _timer.Start();
-                                await _updateService.StartUpdateAsync(NewVersion, proxyUrl);
-                                
-                                if (_updateService.State is UpdateState.Finish)
-                                {
-                                    success = true;
-                                    break;
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                _logger.LogWarning(ex, "Update failed with proxy {ProxyUrl}", proxyUrl);
-                            }
-                        }
-
-                        if (success) break;
-                    }
-
-                    if (!success)
-                    {
-                        _logger.LogError("All servers failed for update");
-                        ErrorMessage = Lang.DownloadGamePage_UnknownError;
+                        // Show the real reason; stop the timer first so it cannot overwrite the message.
+                        _timer.Stop();
+                        UpdateProgressState();
+                        ErrorMessage = result.ErrorMessage;
                     }
                 }
             }

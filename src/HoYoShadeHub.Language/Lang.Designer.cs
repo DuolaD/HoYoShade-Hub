@@ -4847,6 +4847,15 @@ namespace HoYoShadeHub.Language {
         
         
         /// <summary>
+        ///   查找类似 Could not reach any update server. Please check your network connection or choose another download server. 的本地化字符串。
+        /// </summary>
+        public static string UpdateService_AllUpdateServersUnreachable {
+            get {
+                return ResourceManager.GetString("UpdateService_AllUpdateServersUnreachable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 Cannot update automatically 的本地化字符串。
         /// </summary>
         public static string UpdateService_CannotUpdateAutomatically {

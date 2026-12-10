@@ -182,6 +182,9 @@
 	<data name="UpdateService_CannotUpdateAutomatically" xml:space="preserve">
     <value>Cannot update automatically</value>
   </data>
+	<data name="UpdateService_AllUpdateServersUnreachable" xml:space="preserve">
+    <value>Could not reach any update server. Please check your network connection or choose another download server.</value>
+  </data>
 	<data name="GameSettingPage_Custom" xml:space="preserve">
     <value>Custom</value>
   </data>
