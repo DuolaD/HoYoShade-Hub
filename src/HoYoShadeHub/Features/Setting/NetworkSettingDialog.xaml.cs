@@ -84,10 +84,9 @@ public sealed partial class NetworkSettingDialog : ContentDialog
         OnPropertyChanged(nameof(EnableDoh));
         OnPropertyChanged(nameof(EnableEch));
 
-        // Initialize DohService state
-        DohService.Enabled = _originalDohEnabled;
-        DohService.Provider = _originalDohProvider;
-        DohService.EnableEch = _originalEchEnabled;
+        // The global DohService is not touched while the dialog is open: the dialog's own checks use
+        // CreatePreviewHttpHandler() (handler overrides), so requests elsewhere in the app keep the saved settings.
+        // The chosen values are applied only when the user confirms (ContentDialog_PrimaryButtonClick).
 
         InitializeDohProviders();
         RefreshSystemProxyStatus();
@@ -124,7 +123,6 @@ public sealed partial class NetworkSettingDialog : ContentDialog
             {
                 OnPropertyChanged(nameof(EnableEch));
             }
-            OnNetworkSettingChanged(nameof(EnableDoh));
             _ = RefreshNetworkStatusAsync();
         }
     }
@@ -142,7 +140,6 @@ public sealed partial class NetworkSettingDialog : ContentDialog
 
             _enableEch = value;
             OnPropertyChanged();
-            OnNetworkSettingChanged(nameof(EnableEch));
         }
     }
 
@@ -163,28 +160,24 @@ public sealed partial class NetworkSettingDialog : ContentDialog
             _selectedDohProvider = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(DohDescriptionText));
-            OnNetworkSettingChanged(nameof(SelectedDohProvider));
             _ = RefreshNetworkStatusAsync();
         }
     }
 
-    private void OnNetworkSettingChanged(string propertyName)
+    /// <summary>
+    /// The DoH provider currently selected in the dialog (not yet applied).
+    /// </summary>
+    private DohProvider PreviewDohProvider => SelectedDohProvider is not null
+        ? (DohProvider)SelectedDohProvider.ServerIndex
+        : _originalDohProvider;
+
+    /// <summary>
+    /// Handler for the dialog's own checks (speed, region) with the values shown in the dialog, passed as overrides,
+    /// so previewing never changes the global DohService used by the rest of the app.
+    /// </summary>
+    private HttpMessageHandler CreatePreviewHttpHandler()
     {
-        // Update DohService in memory so speed tests / ping work in both modes
-        if (propertyName == nameof(EnableDoh))
-        {
-            DohService.Enabled = EnableDoh;
-            WeakReferenceMessenger.Default.Send(new EchSettingChangedMessage());
-        }
-        else if (propertyName == nameof(EnableEch))
-        {
-            DohService.EnableEch = EnableEch;
-            WeakReferenceMessenger.Default.Send(new EchSettingChangedMessage());
-        }
-        else if (propertyName == nameof(SelectedDohProvider) && SelectedDohProvider is not null)
-        {
-            DohService.Provider = (DohProvider)SelectedDohProvider.ServerIndex;
-        }
+        return DohService.CreateSocketsHttpHandler(provider: PreviewDohProvider, enabled: EnableDoh, enableEch: EnableDoh && EnableEch);
     }
 
     private void ContentDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
@@ -195,26 +188,26 @@ public sealed partial class NetworkSettingDialog : ContentDialog
             ? (DohProvider)SelectedDohProvider.ServerIndex
             : DohProvider.Cloudflare;
 
+        // Apply the confirmed values to the running app now, in both modes. In welcome mode the settings are only
+        // saved later (WelcomeView.Start), but WelcomeView tests the network right after this with the global DohService.
+        DohService.Provider = ConfirmedDohProvider;
+        DohService.Enabled = ConfirmedEnableDoh;
+        DohService.EnableEch = ConfirmedEnableEch;
+
         if (!IsWelcomeMode)
         {
             AppConfig.EnableDoh = ConfirmedEnableDoh;
             AppConfig.DohProvider = ConfirmedDohProvider;
             AppConfig.EnableEch = ConfirmedEnableEch;
             AppConfig.SaveConfiguration();
-            WeakReferenceMessenger.Default.Send(new EchSettingChangedMessage());
         }
+
+        WeakReferenceMessenger.Default.Send(new EchSettingChangedMessage());
     }
 
     private void ContentDialog_Closed(ContentDialog sender, ContentDialogClosedEventArgs args)
     {
-        if (args.Result != ContentDialogResult.Primary)
-        {
-            // Revert DohService state to original values
-            DohService.Enabled = _originalDohEnabled;
-            DohService.Provider = _originalDohProvider;
-            DohService.EnableEch = _originalEchEnabled;
-            WeakReferenceMessenger.Default.Send(new EchSettingChangedMessage());
-        }
+        // Nothing to revert: the global DohService only changes on confirm.
     }
 
     public string DohSwitchText => GetLangString("SettingPage_DohDnsOverHttps");
@@ -363,7 +356,7 @@ public sealed partial class NetworkSettingDialog : ContentDialog
             NetworkDelay = null;
             NetworkSpeed = null;
             IsRefreshingNetworkStatus = true;
-            using var httpClient = new HttpClient(DohService.CreateSocketsHttpHandler())
+            using var httpClient = new HttpClient(CreatePreviewHttpHandler())
             {
                 DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
                 Timeout = TimeSpan.FromSeconds(10),
@@ -419,7 +412,7 @@ public sealed partial class NetworkSettingDialog : ContentDialog
     {
         try
         {
-            using var httpClient = new HttpClient(DohService.CreateSocketsHttpHandler());
+            using var httpClient = new HttpClient(CreatePreviewHttpHandler());
             httpClient.Timeout = TimeSpan.FromSeconds(5);
             var content = await httpClient.GetStringAsync("https://www.cloudflare.com/cdn-cgi/trace");
             
