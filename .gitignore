@@ -403,3 +403,9 @@ FodyWeavers.xsd
 
 # Ignore Temp directory contents
 Temp/
+
+# Build log written to src/ (not needed in the repository)
+/src/build_output.txt
+
+# Temporary archive created by publish.ps1 / publish_test.ps1 and embedded into the Setup installer
+/src/HoYoShadeHub.Setup/Assets/HoYoShadeHub.7z
