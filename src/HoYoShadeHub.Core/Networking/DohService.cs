@@ -107,9 +107,18 @@ public static class DohService
         },
     };
 
+    /// <summary>
+    /// Resolved IPs of the DoH server itself. Tagged with the DoH host so a lookup that finished for a
+    /// previous provider can never be used for the current one, and with an expiry so the IPs are re-resolved.
+    /// </summary>
+    private sealed record DohServerAddressCache(string DohHost, IPAddress[] Addresses, DateTimeOffset ExpireAt);
+
+    private static readonly TimeSpan DohServerAddressTtl = TimeSpan.FromMinutes(30);
+
     private static readonly object _lock = new();
 
-    private static IPAddress[] _dohServerAddresses = [];
+    // Guarded by _lock.
+    private static DohServerAddressCache? _dohServerAddressCache;
 
     private static readonly object _networkCapabilityLock = new();
 
@@ -179,10 +188,10 @@ public static class DohService
                 return;
             }
 
-            _provider = value;
             lock (_lock)
             {
-                _dohServerAddresses = [];
+                _provider = value;
+                _dohServerAddressCache = null;
             }
             ClearDnsCache(flushSystemDnsCache: false);
             if (_enabled)
@@ -219,13 +228,8 @@ public static class DohService
         {
             var endpoint = GetProviderEndpoint(_provider);
             var addresses = await ResolveByBootstrapDnsAsync(endpoint.DohHost, endpoint.BootstrapDnsServers, cancellationToken);
-            if (addresses.Length > 0)
-            {
-                lock (_lock)
-                {
-                    _dohServerAddresses = addresses;
-                }
-            }
+            // Dropped by SetCachedDohServerAddresses if the provider was switched while this lookup ran.
+            SetCachedDohServerAddresses(endpoint.DohHost, addresses);
         }
         catch (OperationCanceledException)
         {
@@ -349,33 +353,82 @@ public static class DohService
     private static async ValueTask<Stream> ConnectDohEndpointAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
     {
         string host = context.DnsEndPoint.Host;
+        int port = context.DnsEndPoint.Port;
         var endpoint = GetProviderEndpoint(_provider);
 
-        IPAddress[] addresses;
-        lock (_lock)
+        // Only returns IPs recorded for this exact host (and not expired).
+        IPAddress[] cached = GetCachedDohServerAddresses(host);
+        if (cached.Length > 0)
         {
-            addresses = _dohServerAddresses;
+            if (await TryConnectAsync(OrderAddressesByPreference(cached), port, cancellationToken) is Stream cachedStream)
+            {
+                return cachedStream;
+            }
+
+            // The cached IPs stopped answering (server moved, route blocked, ...): forget them and resolve again.
+            InvalidateDohServerAddresses(host, cached);
         }
 
-        if (addresses.Length == 0 || !string.Equals(host, endpoint.DohHost, StringComparison.OrdinalIgnoreCase))
-        {
-            addresses = await ResolveByBootstrapDnsAsync(host, endpoint.BootstrapDnsServers, cancellationToken);
-            if (string.Equals(host, endpoint.DohHost, StringComparison.OrdinalIgnoreCase) && addresses.Length > 0)
-            {
-                lock (_lock)
-                {
-                    _dohServerAddresses = addresses;
-                }
-            }
-        }
+        var addresses = await ResolveByBootstrapDnsAsync(host, endpoint.BootstrapDnsServers, cancellationToken);
+        SetCachedDohServerAddresses(host, addresses);
 
         addresses = OrderAddressesByPreference(addresses);
-        if (await TryConnectAsync(addresses, context.DnsEndPoint.Port, cancellationToken) is Stream stream)
+        if (await TryConnectAsync(addresses, port, cancellationToken) is Stream stream)
         {
             return stream;
         }
 
         throw new SocketException((int)SocketError.HostNotFound);
+    }
+
+    private static IPAddress[] GetCachedDohServerAddresses(string dohHost)
+    {
+        lock (_lock)
+        {
+            var cache = _dohServerAddressCache;
+            if (cache != null
+                && cache.ExpireAt > DateTimeOffset.UtcNow
+                && string.Equals(cache.DohHost, dohHost, StringComparison.OrdinalIgnoreCase))
+            {
+                return cache.Addresses;
+            }
+
+            return [];
+        }
+    }
+
+    private static void SetCachedDohServerAddresses(string dohHost, IPAddress[] addresses)
+    {
+        if (addresses.Length == 0)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            // Only the current provider's server is cached. A lookup that started before a provider switch
+            // (or one made for a provider override) is not stored.
+            if (!string.Equals(GetProviderEndpoint(_provider).DohHost, dohHost, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _dohServerAddressCache = new DohServerAddressCache(dohHost, addresses, DateTimeOffset.UtcNow + DohServerAddressTtl);
+        }
+    }
+
+    private static void InvalidateDohServerAddresses(string dohHost, IPAddress[] failedAddresses)
+    {
+        lock (_lock)
+        {
+            // Only drop the entry that actually failed, not one another thread has refreshed meanwhile.
+            if (_dohServerAddressCache is { } cache
+                && string.Equals(cache.DohHost, dohHost, StringComparison.OrdinalIgnoreCase)
+                && ReferenceEquals(cache.Addresses, failedAddresses))
+            {
+                _dohServerAddressCache = null;
+            }
+        }
     }
 
     private static async Task<Stream?> TryConnectAsync(IPAddress[] addresses, int port, CancellationToken cancellationToken)
@@ -432,21 +485,11 @@ public static class DohService
 
         if (string.Equals(host, endpoint.DohHost, StringComparison.OrdinalIgnoreCase))
         {
-            lock (_lock)
-            {
-                addresses = _dohServerAddresses;
-            }
-
-            if (addresses.Length == 0 || providerOverride != null)
+            addresses = GetCachedDohServerAddresses(endpoint.DohHost);
+            if (addresses.Length == 0)
             {
                 addresses = await ResolveByBootstrapDnsAsync(endpoint.DohHost, endpoint.BootstrapDnsServers, cancellationToken);
-                if (providerOverride == null)
-                {
-                    lock (_lock)
-                    {
-                        _dohServerAddresses = addresses;
-                    }
-                }
+                SetCachedDohServerAddresses(endpoint.DohHost, addresses);
             }
 
             ttl = TimeSpan.FromMinutes(5);
@@ -546,14 +589,11 @@ public static class DohService
         IPAddress[] fallbackAddresses;
         if (string.Equals(host, endpoint.DohHost, StringComparison.OrdinalIgnoreCase))
         {
-            lock (_lock)
-            {
-                fallbackAddresses = _dohServerAddresses
-                    .Where(ip => ip.AddressFamily == secondaryFamily)
-                    .ToArray();
-            }
+            fallbackAddresses = GetCachedDohServerAddresses(host)
+                .Where(ip => ip.AddressFamily == secondaryFamily)
+                .ToArray();
 
-            if (fallbackAddresses.Length == 0 || providerOverride != null)
+            if (fallbackAddresses.Length == 0)
             {
                 fallbackAddresses = (await ResolveByBootstrapDnsAsync(host, endpoint.BootstrapDnsServers, cancellationToken))
                     .Where(ip => ip.AddressFamily == secondaryFamily)
