@@ -1348,6 +1348,8 @@ public class HoYoShadeInstallService
                 startInfo.ArgumentList.Add(dohResolve);
             }
         }
+        // -s: no progress meter on stderr (progress is read from the file size); -S: still print curl's error message.
+        startInfo.ArgumentList.Add("-sS");
         startInfo.ArgumentList.Add("-L");
         startInfo.ArgumentList.Add("-f");
         startInfo.ArgumentList.Add("-C");
@@ -1370,32 +1372,48 @@ public class HoYoShadeInstallService
 
             process.BeginErrorReadLine();
 
-            while (!process.HasExited)
+            try
             {
-                if (cancellationToken.IsCancellationRequested)
+                while (!process.HasExited)
                 {
-                    try
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if (File.Exists(targetPath))
+                    {
+                        try
+                        {
+                            using var fs = new FileStream(targetPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                            onProgress(fs.Length);
+                        }
+                        catch
+                        {
+                        }
+                    }
+
+                    await Task.Delay(100, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancellation can land anywhere in the loop, including inside Task.Delay: always stop curl here,
+                // otherwise it keeps downloading in the background and holds the target file open.
+                // (Disposing the Process object does not end the process.)
+                try
+                {
+                    if (!process.HasExited)
                     {
                         process.Kill();
                     }
-                    catch { }
-                    cancellationToken.ThrowIfCancellationRequested();
+                    process.WaitForExit(5000);
                 }
-
-                if (File.Exists(targetPath))
+                catch
                 {
-                    try
-                    {
-                        using var fs = new FileStream(targetPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                        onProgress(fs.Length);
-                    }
-                    catch
-                    {
-                    }
                 }
-
-                await Task.Delay(100, cancellationToken);
+                throw;
             }
+
+            // Also waits for the asynchronous stderr reader to drain, so the logged error is complete.
+            await process.WaitForExitAsync(CancellationToken.None);
 
             if (File.Exists(targetPath))
             {
