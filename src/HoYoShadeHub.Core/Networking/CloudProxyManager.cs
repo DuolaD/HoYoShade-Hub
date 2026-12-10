@@ -115,102 +115,74 @@ public class CloudProxyManager
     }
 
     /// <summary>
-    /// Try downloading with fallback to other proxies if the selected one fails
-    /// </summary>
-    /// <param name="originalUrl">Original URL to download</param>
-    /// <param name="serverIndex">Server index from DownloadServers list</param>
-    /// <param name="httpClient">HttpClient to use for requests</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>HttpResponseMessage from successful proxy, or throws if all fail</returns>
-    public static async Task<HttpResponseMessage> DownloadWithFallbackAsync(
-        string originalUrl,
-        int serverIndex,
-        HttpClient httpClient,
-        CancellationToken cancellationToken = default)
-    {
-        // For GitHub direct, no fallback needed
-        if (serverIndex == 0)
-        {
-            return await httpClient.GetAsync(originalUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        }
-
-        var proxies = GetAllProxiesForServer(serverIndex);
-        if (proxies.Length == 0)
-        {
-            // Fallback to direct if no proxies
-            return await httpClient.GetAsync(originalUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        }
-
-        // Shuffle proxies to try them in random order
-        var shuffledProxies = proxies.OrderBy(_ => Random.Shared.Next()).ToArray();
-        Exception? lastException = null;
-
-        foreach (var proxy in shuffledProxies)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                var proxiedUrl = ApplyProxy(originalUrl, proxy);
-                var response = await httpClient.GetAsync(proxiedUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-                
-                // If successful, return immediately
-                if (response.IsSuccessStatusCode)
-                {
-                    return response;
-                }
-
-                // If not successful, dispose and try next
-                response.Dispose();
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                lastException = ex;
-                // Continue to next proxy
-            }
-        }
-
-        // All proxies failed, throw the last exception
-        throw lastException ?? new HttpRequestException($"All proxy servers failed for URL: {originalUrl}");
-    }
-
-    /// <summary>
-    /// Ping the download server to measure latency
+    /// Ping the download server to measure latency.
+    /// <para>
+    /// For a proxy group every node is pinged at the same time and the fastest answer is returned, so the group
+    /// counts as reachable as long as one of its nodes is (downloads try all nodes of a group in random order).
+    /// Auto Select skips a whole group on -1, which used to happen whenever only the first node was down.
+    /// </para>
     /// </summary>
     /// <param name="serverIndex">Server index</param>
     /// <param name="httpClient">HttpClient</param>
-    /// <returns>Latency in milliseconds, or -1 if failed</returns>
+    /// <returns>Latency in milliseconds of the fastest node, or -1 if no node answered</returns>
     public static async Task<long> PingServerAsync(int serverIndex, HttpClient httpClient)
     {
-        string pingUrl;
+        string[] pingUrls;
         if (serverIndex == 0) // GitHub Direct
         {
-            pingUrl = "https://github.com/favicon.ico";
+            pingUrls = ["https://github.com/favicon.ico"];
         }
         else
         {
-            var proxies = GetAllProxiesForServer(serverIndex);
-            if (proxies.Length == 0) return -1;
-            // Use the first proxy to check latency, with /success.html/ to avoid 403 Forbidden
-            string proxy = proxies[0].TrimEnd('/');
-            pingUrl = $"{proxy}/success.html/";
+            // /success.html/ on each proxy node, to avoid 403 Forbidden
+            pingUrls = GetAllProxiesForServer(serverIndex)
+                .Select(proxy => $"{proxy.TrimEnd('/')}/success.html/")
+                .ToArray();
         }
 
+        if (pingUrls.Length == 0)
+        {
+            return -1;
+        }
+
+        // The first node that answers is the fastest one: return its latency right away and cancel the others,
+        // instead of waiting for the slowest node (or its 10 s timeout).
+        using var raceCts = new CancellationTokenSource();
+        var pending = pingUrls.Select(url => PingUrlAsync(url, httpClient, raceCts.Token)).ToList();
         try
         {
-            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-            // Send HEAD request to avoid downloading the whole page if possible, 
-            // but GET is safer for just a quick success.html
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var request = new HttpRequestMessage(HttpMethod.Get, pingUrl);
+            while (pending.Count > 0)
+            {
+                var finished = await Task.WhenAny(pending);
+                pending.Remove(finished);
+                long ms = await finished; // PingUrlAsync never throws
+                if (ms >= 0)
+                {
+                    return ms;
+                }
+            }
+            return -1;
+        }
+        finally
+        {
+            raceCts.Cancel();
+        }
+    }
+
+    private static async Task<long> PingUrlAsync(string pingUrl, HttpClient httpClient, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // GET is safer than HEAD for just a quick success.html
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(10));
+            using var request = new HttpRequestMessage(HttpMethod.Get, pingUrl);
             // Disable keep-alive to avoid connection reuse skewing the latency
             request.Headers.ConnectionClose = true;
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             stopwatch.Stop();
-            
+
             if (response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.NotFound || response.StatusCode == System.Net.HttpStatusCode.Forbidden)
             {
                 return stopwatch.ElapsedMilliseconds;
