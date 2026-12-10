@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -11,6 +12,34 @@ namespace HoYoShadeHub.Core.Networking;
 
 public class EchFallbackHttpMessageHandler : DelegatingHandler
 {
+    // Upper bound for the whole header section (all redirect hops included) read from curl's stdout.
+    private const int MaxHeaderBytes = 256 * 1024;
+
+    // Upper bound for the stderr text kept for error messages.
+    private const int MaxStderrChars = 4096;
+
+    // Request headers that must not be forwarded to curl:
+    // - Accept-Encoding: curl would not decompress the body, but the caller expects decoded content
+    //   (SocketsHttpHandler.AutomaticDecompression). Without it the server sends identity encoding,
+    //   which also keeps Range/Content-Range offsets meaningful.
+    // - Content-Length / Transfer-Encoding / Host / Connection: framing is curl's job.
+    private static readonly HashSet<string> SkippedRequestHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Accept-Encoding",
+        "Content-Length",
+        "Transfer-Encoding",
+        "Connection",
+        "Host",
+    };
+
+    // Response headers describing curl's own framing, which no longer applies to the stream we hand back.
+    private static readonly HashSet<string> SkippedResponseHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Transfer-Encoding",
+        "Connection",
+        "Keep-Alive",
+    };
+
     private readonly bool? _enableEchOverride;
     private readonly DohProvider? _dohProviderOverride;
 
@@ -71,6 +100,12 @@ public class EchFallbackHttpMessageHandler : DelegatingHandler
         return await base.SendAsync(request, cancellationToken);
     }
 
+    /// <summary>
+    /// Sends the request through curl with ECH enabled.
+    /// Returns null when curl could not produce a response (missing binary, DNS/TLS/connect failure, ...),
+    /// so the caller falls back to the standard TLS path. Once a status line and headers have been received
+    /// the real status code and headers are returned, including 4xx/5xx and 206.
+    /// </summary>
     private async Task<HttpResponseMessage?> CurlExecuteAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -81,10 +116,12 @@ public class EchFallbackHttpMessageHandler : DelegatingHandler
             return null;
         }
 
-        var url = request.RequestUri!.ToString();
+        var url = request.RequestUri!.AbsoluteUri;
         var dohUrl = _dohProviderOverride.HasValue
             ? DohService.GetProviderEndpointUrl(_dohProviderOverride.Value)
             : DohService.GetCurrentDohUrl();
+        bool isHead = request.Method == HttpMethod.Head;
+
         var startInfo = new ProcessStartInfo
         {
             FileName = curlPath,
@@ -104,12 +141,31 @@ public class EchFallbackHttpMessageHandler : DelegatingHandler
             startInfo.ArgumentList.Add(dohUrl);
         }
 
-        startInfo.ArgumentList.Add("-s");
+        // -s: no progress meter; -S: still print errors to stderr (used in exception messages).
+        // No -f: HTTP errors must reach the caller as real status codes instead of being turned into a curl failure.
+        startInfo.ArgumentList.Add("-sS");
         startInfo.ArgumentList.Add("-L");
-        startInfo.ArgumentList.Add("-f");
+        startInfo.ArgumentList.Add("--suppress-connect-headers");
+
+        if (isHead)
+        {
+            // -I writes the response headers to stdout and sends no body.
+            startInfo.ArgumentList.Add("-I");
+        }
+        else
+        {
+            // Write the response headers to stdout in front of the body so they can be parsed.
+            startInfo.ArgumentList.Add("-D");
+            startInfo.ArgumentList.Add("-");
+        }
 
         foreach (var header in request.Headers)
         {
+            if (SkippedRequestHeaders.Contains(header.Key))
+            {
+                continue;
+            }
+
             foreach (var val in header.Value)
             {
                 startInfo.ArgumentList.Add("-H");
@@ -121,21 +177,37 @@ public class EchFallbackHttpMessageHandler : DelegatingHandler
         Process? process = null;
         try
         {
-            if (request.Method == HttpMethod.Post && request.Content != null)
+            if (request.Content != null && !isHead)
             {
-                string postData = await request.Content.ReadAsStringAsync(cancellationToken);
-                tempFile = Path.Combine(Path.GetTempPath(), $"curl_post_{Guid.NewGuid():N}.json");
-                await File.WriteAllTextAsync(tempFile, postData, Encoding.UTF8, cancellationToken);
+                // Bytes as-is: --data-binary keeps CR/LF and binary data, unlike -d which strips newlines.
+                byte[] body = await request.Content.ReadAsByteArrayAsync(cancellationToken);
+                tempFile = Path.Combine(Path.GetTempPath(), $"curl_body_{Guid.NewGuid():N}.bin");
+                await File.WriteAllBytesAsync(tempFile, body, cancellationToken);
 
-                if (request.Content.Headers.ContentType != null)
+                foreach (var header in request.Content.Headers)
                 {
-                    startInfo.ArgumentList.Add("-H");
-                    startInfo.ArgumentList.Add($"Content-Type: {request.Content.Headers.ContentType}");
+                    if (SkippedRequestHeaders.Contains(header.Key))
+                    {
+                        continue;
+                    }
+
+                    foreach (var val in header.Value)
+                    {
+                        startInfo.ArgumentList.Add("-H");
+                        startInfo.ArgumentList.Add($"{header.Key}: {val}");
+                    }
                 }
-                startInfo.ArgumentList.Add("-d");
+
+                startInfo.ArgumentList.Add("--data-binary");
                 startInfo.ArgumentList.Add($"@{tempFile}");
+
+                if (request.Method != HttpMethod.Post)
+                {
+                    startInfo.ArgumentList.Add("-X");
+                    startInfo.ArgumentList.Add(request.Method.Method);
+                }
             }
-            else if (request.Method != HttpMethod.Get)
+            else if (request.Method != HttpMethod.Get && !isHead)
             {
                 startInfo.ArgumentList.Add("-X");
                 startInfo.ArgumentList.Add(request.Method.Method);
@@ -148,77 +220,335 @@ public class EchFallbackHttpMessageHandler : DelegatingHandler
             if (!process.Start())
             {
                 process.Dispose();
+                process = null;
+                DeleteTempFile(tempFile);
                 return null;
             }
 
-            // Consume stderr asynchronously in background to prevent blocking
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    using var reader = process.StandardError;
-                    var buffer = new char[1024];
-                    while (await reader.ReadAsync(buffer, 0, buffer.Length) > 0) {}
-                }
-                catch {}
-            });
+            // Drain stderr in the background so curl never blocks on a full pipe; keep the text for error messages.
+            Task<string> stderrTask = ReadStderrAsync(process.StandardError);
 
-            // Wait briefly to see if it fails/exits immediately
-            await Task.Delay(50, cancellationToken);
-            if (process.HasExited && process.ExitCode != 0)
+            Stream stdout = process.StandardOutput.BaseStream;
+            var parsed = await ReadFinalResponseHeadAsync(stdout, cancellationToken);
+            if (parsed == null)
             {
+                // curl exited (or produced garbage) before a final response head arrived:
+                // DNS/TLS/connect failure, ECH unsupported by this curl build, too many redirects, ...
+                KillQuietly(process);
                 process.Dispose();
+                process = null;
+                DeleteTempFile(tempFile);
                 return null;
             }
 
-            var responseMessage = new HttpResponseMessage(HttpStatusCode.OK)
+            var head = parsed.Value;
+            var content = new StreamContent(new ProcessStream(stdout, process, tempFile, head.Leftover, stderrTask, cancellationToken));
+            var responseMessage = new HttpResponseMessage(head.StatusCode)
             {
-                Content = new StreamContent(new ProcessStream(process.StandardOutput.BaseStream, process, tempFile, cancellationToken))
+                Version = head.Version,
+                ReasonPhrase = head.ReasonPhrase,
+                RequestMessage = request,
+                Content = content,
             };
+
+            foreach (var (name, value) in head.Headers)
+            {
+                if (SkippedResponseHeaders.Contains(name))
+                {
+                    continue;
+                }
+
+                // Response headers go to Headers; Content-* and other content headers are rejected there
+                // and belong to Content.Headers.
+                if (!responseMessage.Headers.TryAddWithoutValidation(name, value))
+                {
+                    content.Headers.TryAddWithoutValidation(name, value);
+                }
+            }
+
+            // From here on ProcessStream owns the process and the temp file.
+            process = null;
+            tempFile = null;
             return responseMessage;
         }
         catch (OperationCanceledException)
         {
             if (process != null)
             {
-                try { if (!process.HasExited) process.Kill(); } catch {}
+                KillQuietly(process);
                 process.Dispose();
             }
-            if (tempFile != null && File.Exists(tempFile))
-            {
-                try { File.Delete(tempFile); } catch { }
-            }
+            DeleteTempFile(tempFile);
             throw;
         }
         catch
         {
             if (process != null)
             {
-                try { if (!process.HasExited) process.Kill(); } catch {}
+                KillQuietly(process);
                 process.Dispose();
             }
-            if (tempFile != null && File.Exists(tempFile))
-            {
-                try { File.Delete(tempFile); } catch { }
-            }
+            DeleteTempFile(tempFile);
             return null;
+        }
+    }
+
+    internal readonly record struct CurlResponseHead(
+        HttpStatusCode StatusCode,
+        Version Version,
+        string? ReasonPhrase,
+        List<(string Name, string Value)> Headers,
+        byte[] Leftover);
+
+    /// <summary>
+    /// Reads header blocks written by curl (-D - / -I) until the final response:
+    /// skips 1xx interim responses and 3xx responses with a Location header (curl -L follows them).
+    /// Returns the final status/headers plus any body bytes that were already read past the header end,
+    /// or null if the stream ended or was malformed before a final response head was complete.
+    /// </summary>
+    internal static async Task<CurlResponseHead?> ReadFinalResponseHeadAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        var reader = new HeaderLineReader(stream, MaxHeaderBytes);
+
+        while (true)
+        {
+            string? statusLine = await reader.ReadLineAsync(cancellationToken);
+            if (statusLine == null)
+            {
+                return null;
+            }
+
+            if (statusLine.Length == 0)
+            {
+                // Tolerate blank lines between blocks.
+                continue;
+            }
+
+            if (!TryParseStatusLine(statusLine, out var version, out int statusCode, out var reason))
+            {
+                return null;
+            }
+
+            var headers = new List<(string Name, string Value)>();
+            bool hasLocation = false;
+            while (true)
+            {
+                string? line = await reader.ReadLineAsync(cancellationToken);
+                if (line == null)
+                {
+                    return null;
+                }
+
+                if (line.Length == 0)
+                {
+                    break;
+                }
+
+                int colon = line.IndexOf(':');
+                if (colon <= 0)
+                {
+                    continue;
+                }
+
+                string name = line.Substring(0, colon).Trim();
+                string value = line.Substring(colon + 1).Trim();
+                headers.Add((name, value));
+                if (name.Equals("Location", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasLocation = true;
+                }
+            }
+
+            if (statusCode < 200)
+            {
+                continue;
+            }
+
+            if (statusCode >= 300 && statusCode < 400 && hasLocation)
+            {
+                continue;
+            }
+
+            return new CurlResponseHead((HttpStatusCode)statusCode, version, reason, headers, reader.GetRemainingBytes());
+        }
+    }
+
+    internal static bool TryParseStatusLine(string line, out Version version, out int statusCode, out string? reasonPhrase)
+    {
+        // "HTTP/1.1 200 OK", "HTTP/2 206 ", "HTTP/3 404"
+        version = HttpVersion.Version11;
+        statusCode = 0;
+        reasonPhrase = null;
+
+        if (!line.StartsWith("HTTP/", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string[] parts = line.Split(' ', 3);
+        if (parts.Length < 2)
+        {
+            return false;
+        }
+
+        string versionText = parts[0].Substring("HTTP/".Length);
+        if (!versionText.Contains('.'))
+        {
+            versionText += ".0";
+        }
+
+        if (!Version.TryParse(versionText, out var parsedVersion))
+        {
+            return false;
+        }
+
+        if (!int.TryParse(parts[1], out statusCode) || statusCode < 100 || statusCode > 999)
+        {
+            return false;
+        }
+
+        version = parsedVersion;
+        reasonPhrase = parts.Length > 2 && !string.IsNullOrWhiteSpace(parts[2]) ? parts[2].Trim() : null;
+        return true;
+    }
+
+    private static async Task<string> ReadStderrAsync(StreamReader reader)
+    {
+        var sb = new StringBuilder();
+        try
+        {
+            var buffer = new char[1024];
+            int read;
+            while ((read = await reader.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            {
+                int room = MaxStderrChars - sb.Length;
+                if (room > 0)
+                {
+                    sb.Append(buffer, 0, Math.Min(room, read));
+                }
+            }
+        }
+        catch
+        {
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static void KillQuietly(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill();
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void DeleteTempFile(string? tempFile)
+    {
+        if (tempFile != null && File.Exists(tempFile))
+        {
+            try { File.Delete(tempFile); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Minimal buffered line reader over a byte stream, so that body bytes read past the header end are not lost.
+    /// Header bytes are decoded as Latin-1 (HTTP header octets).
+    /// </summary>
+    private sealed class HeaderLineReader
+    {
+        private readonly Stream _stream;
+        private readonly int _maxBytes;
+        private byte[] _buffer = new byte[8192];
+        private int _start;
+        private int _end;
+        private int _totalConsumed;
+
+        public HeaderLineReader(Stream stream, int maxBytes)
+        {
+            _stream = stream;
+            _maxBytes = maxBytes;
+        }
+
+        public async Task<string?> ReadLineAsync(CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                int lf = Array.IndexOf(_buffer, (byte)'\n', _start, _end - _start);
+                if (lf >= 0)
+                {
+                    int lineEnd = lf > _start && _buffer[lf - 1] == (byte)'\r' ? lf - 1 : lf;
+                    string line = Encoding.Latin1.GetString(_buffer, _start, lineEnd - _start);
+                    _totalConsumed += lf + 1 - _start;
+                    _start = lf + 1;
+                    return line;
+                }
+
+                if (_totalConsumed + (_end - _start) >= _maxBytes)
+                {
+                    return null;
+                }
+
+                if (_start > 0)
+                {
+                    Buffer.BlockCopy(_buffer, _start, _buffer, 0, _end - _start);
+                    _end -= _start;
+                    _start = 0;
+                }
+
+                if (_end == _buffer.Length)
+                {
+                    Array.Resize(ref _buffer, _buffer.Length * 2);
+                }
+
+                int read = await _stream.ReadAsync(_buffer.AsMemory(_end, _buffer.Length - _end), cancellationToken);
+                if (read == 0)
+                {
+                    return null;
+                }
+
+                _end += read;
+            }
+        }
+
+        public byte[] GetRemainingBytes()
+        {
+            return _buffer.AsSpan(_start, _end - _start).ToArray();
         }
     }
 }
 
+/// <summary>
+/// Read-only stream over curl's stdout (after the header section).
+/// Serves bytes already buffered during header parsing first, and throws <see cref="IOException"/> at the end
+/// of the stream when curl exited with a non-zero code, so a truncated body is never mistaken for a complete one.
+/// </summary>
 public class ProcessStream : Stream
 {
     private readonly Stream _innerStream;
     private readonly Process _process;
     private readonly string? _tempFile;
+    private readonly Task<string>? _stderrTask;
+    private readonly CancellationToken _requestCancellationToken;
     private readonly CancellationTokenRegistration _cancellationRegistration;
+    private byte[] _prefix;
+    private int _prefixOffset;
+    private bool _exitChecked;
     private bool _disposed;
 
-    public ProcessStream(Stream innerStream, Process process, string? tempFile, CancellationToken cancellationToken)
+    public ProcessStream(Stream innerStream, Process process, string? tempFile, byte[] prefix, Task<string>? stderrTask, CancellationToken cancellationToken)
     {
         _innerStream = innerStream;
         _process = process;
         _tempFile = tempFile;
+        _prefix = prefix;
+        _stderrTask = stderrTask;
+        _requestCancellationToken = cancellationToken;
 
         if (cancellationToken.CanBeCanceled)
         {
@@ -236,24 +566,115 @@ public class ProcessStream : Stream
         }
     }
 
-    public override bool CanRead => _innerStream.CanRead;
-    public override bool CanSeek => _innerStream.CanSeek;
-    public override bool CanWrite => _innerStream.CanWrite;
-    public override long Length => _innerStream.Length;
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
     public override long Position
     {
-        get => _innerStream.Position;
-        set => _innerStream.Position = value;
+        get => throw new NotSupportedException();
+        set => throw new NotSupportedException();
     }
 
-    public override void Flush() => _innerStream.Flush();
-    public override int Read(byte[] buffer, int offset, int count) => _innerStream.Read(buffer, offset, count);
-    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => _innerStream.ReadAsync(buffer, offset, count, cancellationToken);
-    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => _innerStream.ReadAsync(buffer, cancellationToken);
-    
-    public override long Seek(long offset, SeekOrigin origin) => _innerStream.Seek(offset, origin);
-    public override void SetLength(long value) => _innerStream.SetLength(value);
-    public override void Write(byte[] buffer, int offset, int count) => _innerStream.Write(buffer, offset, count);
+    public override void Flush() { }
+
+    public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+    public override int Read(Span<byte> buffer)
+    {
+        if (TryReadPrefix(buffer, out int fromPrefix))
+        {
+            return fromPrefix;
+        }
+
+        int read = _innerStream.Read(buffer);
+        if (read == 0 && buffer.Length > 0)
+        {
+            EnsureSuccessfulExitAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult();
+        }
+        return read;
+    }
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        if (TryReadPrefix(buffer.Span, out int fromPrefix))
+        {
+            return fromPrefix;
+        }
+
+        int read = await _innerStream.ReadAsync(buffer, cancellationToken);
+        if (read == 0 && buffer.Length > 0)
+        {
+            await EnsureSuccessfulExitAsync(cancellationToken);
+        }
+        return read;
+    }
+
+    private bool TryReadPrefix(Span<byte> buffer, out int count)
+    {
+        count = 0;
+        if (_prefixOffset >= _prefix.Length || buffer.Length == 0)
+        {
+            return false;
+        }
+
+        count = Math.Min(buffer.Length, _prefix.Length - _prefixOffset);
+        _prefix.AsSpan(_prefixOffset, count).CopyTo(buffer);
+        _prefixOffset += count;
+        if (_prefixOffset >= _prefix.Length)
+        {
+            _prefix = Array.Empty<byte>();
+            _prefixOffset = 0;
+        }
+        return true;
+    }
+
+    private async ValueTask EnsureSuccessfulExitAsync(CancellationToken cancellationToken)
+    {
+        if (_exitChecked)
+        {
+            return;
+        }
+        _exitChecked = true;
+
+        await _process.WaitForExitAsync(cancellationToken);
+        int exitCode = _process.ExitCode;
+        if (exitCode == 0)
+        {
+            return;
+        }
+
+        // curl was killed because the request was cancelled: report cancellation, not an I/O error.
+        _requestCancellationToken.ThrowIfCancellationRequested();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        string stderr = string.Empty;
+        if (_stderrTask != null)
+        {
+            try
+            {
+                stderr = await _stderrTask.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+            }
+        }
+
+        throw new IOException(string.IsNullOrEmpty(stderr)
+            ? $"curl exited with code {exitCode} before the response body was complete."
+            : $"curl exited with code {exitCode} before the response body was complete: {stderr}");
+    }
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
     protected override void Dispose(bool disposing)
     {
