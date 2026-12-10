@@ -197,6 +197,11 @@ internal class SetupService
             using var fs = File.OpenRead(path);
             return await CheckSHA256Async(fs, hash, cancellationToken);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // A cancelled check is not a mismatch: do not let the caller delete the file.
+            throw;
+        }
         catch
         {
             return false;
@@ -210,6 +215,10 @@ internal class SetupService
             using var sha256 = System.Security.Cryptography.SHA256.Create();
             var result = await sha256.ComputeHashAsync(stream, cancellationToken);
             return string.Equals(Convert.ToHexString(result), hash, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {

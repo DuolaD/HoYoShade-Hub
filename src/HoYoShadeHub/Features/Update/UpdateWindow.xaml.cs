@@ -544,7 +544,8 @@ public sealed partial class UpdateWindow : WindowEx
                     ProgressBar_Update.IsIndeterminate = false;
 
                     int serverIndex = SelectedDownloadServer?.ServerIndex ?? AppConfig.LauncherUpdateDownloadServer;
-                    var task = _setupService.UpdateAsync(NewVersion, serverIndex);
+                    // Closing the window cancels the download and keeps the installer (and its UAC prompt) from starting.
+                    var task = _setupService.UpdateAsync(NewVersion, serverIndex, _windowClosedCts.Token);
 
                     const double MB = 1 << 20;
                     while (!task.IsCompleted)
@@ -593,6 +594,11 @@ public sealed partial class UpdateWindow : WindowEx
                     }
                 }
             }
+        }
+        catch (OperationCanceledException) when (_windowClosedCts.IsCancellationRequested)
+        {
+            // The window was closed; nothing to show.
+            _logger.LogInformation("Update cancelled because the update window was closed.");
         }
         catch (Exception ex)
         {
