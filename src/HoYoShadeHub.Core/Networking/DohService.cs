@@ -520,6 +520,22 @@ public static class DohService
     }
 
     /// <summary>
+    /// Drops the cached IPs of <paramref name="dohHost"/>, whichever entry is cached. Used when the failure is only
+    /// seen after the connection was handed over (TLS / HTTP transport), so the IPs that were used are not known here.
+    /// </summary>
+    private static void InvalidateDohServerAddresses(string dohHost)
+    {
+        lock (_lock)
+        {
+            if (_dohServerAddressCache is { } cache
+                && string.Equals(cache.DohHost, dohHost, StringComparison.OrdinalIgnoreCase))
+            {
+                _dohServerAddressCache = null;
+            }
+        }
+    }
+
+    /// <summary>
     /// Delay before the next address is tried while earlier attempts are still pending
     /// ("Connection Attempt Delay", RFC 8305 section 5).
     /// </summary>
@@ -1070,7 +1086,7 @@ public static class DohService
 
         using var request = CreateDohRequest(url);
 
-        using var response = await _dohHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using var response = await SendDohRequestAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
 
         byte[] responseMessage = await response.Content.ReadAsByteArrayAsync(cancellationToken);
@@ -1087,6 +1103,30 @@ public static class DohService
     /// The version must be set on the message itself: HttpClient.DefaultRequestVersion/DefaultVersionPolicy
     /// only apply to requests created by GetAsync and friends, not to a message passed to SendAsync.
     /// </summary>
+    /// <summary>
+    /// Sends a DoH request. When it fails below HTTP (TLS handshake, connection reset: an HttpRequestException
+    /// without a status code), the cached IPs of the DoH server are dropped, so the next query resolves the DoH
+    /// server again through the bootstrap DNS.
+    /// <para>
+    /// ConnectDohEndpointAsync only sees TCP connect failures. An IP that accepts TCP but is not the DoH server
+    /// (e.g. a poisoned bootstrap answer pointing at another site: the certificate does not match) used to stay
+    /// cached for the whole TTL (30 min), with every DoH query failing over to the system DNS meanwhile.
+    /// A failure with an HTTP status code (e.g. 505) means the server was reached: the IPs are kept.
+    /// </para>
+    /// </summary>
+    private static async Task<HttpResponseMessage> SendDohRequestAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _dohHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is null && request.RequestUri is not null)
+        {
+            InvalidateDohServerAddresses(request.RequestUri.Host);
+            throw;
+        }
+    }
+
     private static HttpRequestMessage CreateDohRequest(string url)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, url)
@@ -1286,7 +1326,7 @@ public static class DohService
 
             using var request = CreateDohRequest(url);
 
-            using var response = await _dohHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var response = await SendDohRequestAsync(request, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             byte[] responseMessage = await response.Content.ReadAsByteArrayAsync(cancellationToken);
