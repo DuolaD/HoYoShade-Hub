@@ -674,8 +674,9 @@ public sealed partial class ReShadeDownloadView : UserControl
                             InstallTarget = installTarget,
                             InstallMode = installMode,
                             DownloadServer = proxyUrl,
+                            EnableDoh = AppConfig.EnableDoh,
                             EnableEch = AppConfig.EnableEch,
-                            DohUrl = AppConfig.EnableEch ? HoYoShadeHub.Core.Networking.DohService.GetCurrentDohUrl() : ""
+                            DohUrl = AppConfig.EnableDoh ? HoYoShadeHub.Core.Networking.DohService.GetCurrentDohUrl() : ""
                         };
 
                         if (installMode == 2)

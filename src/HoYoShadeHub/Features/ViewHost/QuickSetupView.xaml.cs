@@ -543,8 +543,9 @@ public sealed partial class QuickSetupView : UserControl
                         TargetPath = targetPath,
                         PresetsHandling = presetsHandling,
                         VersionTag = release.TagName,
+                        EnableDoh = AppConfig.EnableDoh,
                         EnableEch = AppConfig.EnableEch,
-                        DohUrl = AppConfig.EnableEch ? DohService.GetCurrentDohUrl() : "",
+                        DohUrl = AppConfig.EnableDoh ? DohService.GetCurrentDohUrl() : "",
                         TotalBytes = asset.Size,
                     };
 
@@ -663,8 +664,9 @@ public sealed partial class QuickSetupView : UserControl
                         InstallTarget = 0, // 0: HoYoShade
                         InstallMode = 0,   // 0: InstallAll (Shaders + Addons)
                         DownloadServer = proxyUrl,
+                        EnableDoh = AppConfig.EnableDoh,
                         EnableEch = AppConfig.EnableEch,
-                        DohUrl = AppConfig.EnableEch ? DohService.GetCurrentDohUrl() : "",
+                        DohUrl = AppConfig.EnableDoh ? DohService.GetCurrentDohUrl() : "",
                     };
 
                     using var call = client.InstallReShadePack(request, cancellationToken: cancellationToken);

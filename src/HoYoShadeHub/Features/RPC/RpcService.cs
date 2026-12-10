@@ -92,12 +92,23 @@ internal class RpcService
     private async Task SetEnviromentAsync()
     {
         var client = CreateRpcClient<Env.EnvClient>();
-        await client.SetEnviromentAsync(new EnviromentMessage
+        await client.SetEnviromentAsync(CreateEnviromentMessage(), deadline: DateTime.UtcNow.AddSeconds(3));
+    }
+
+
+
+    private static EnviromentMessage CreateEnviromentMessage()
+    {
+        return new EnviromentMessage
         {
             ParentProcessId = Environment.ProcessId,
             KeepRunningOnExited = AppConfig.KeepRpcServerRunningInBackground,
             DownloadRateLimit = Math.Clamp(AppConfig.SpeedLimitKBPerSecond * 1024, 0, int.MaxValue),
-        }, deadline: DateTime.UtcNow.AddSeconds(3));
+            // The RPC process has no settings of its own: it uses these for DohService (DoH / ECH / provider).
+            EnableDoh = AppConfig.EnableDoh,
+            EnableEch = AppConfig.EnableEch,
+            DohProvider = (int)AppConfig.DohProvider,
+        };
     }
 
 
@@ -113,12 +124,7 @@ internal class RpcService
             else if (CheckRpcServerRunning())
             {
                 var client = CreateRpcClient<Env.EnvClient>();
-                await client.SetEnviromentAsync(new EnviromentMessage
-                {
-                    ParentProcessId = Environment.ProcessId,
-                    KeepRunningOnExited = AppConfig.KeepRpcServerRunningInBackground,
-                    DownloadRateLimit = Math.Clamp(AppConfig.SpeedLimitKBPerSecond * 1024, 0, int.MaxValue),
-                }, deadline: DateTime.UtcNow.AddSeconds(3));
+                await client.SetEnviromentAsync(CreateEnviromentMessage(), deadline: DateTime.UtcNow.AddSeconds(3));
             }
         }
         catch (Exception ex)

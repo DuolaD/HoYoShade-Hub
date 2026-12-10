@@ -793,8 +793,9 @@ public sealed partial class HoYoShadeDownloadView : UserControl
                         TargetPath = targetPath,
                         PresetsHandling = presetsHandling,
                         VersionTag = versionTag,
+                        EnableDoh = AppConfig.EnableDoh,
                         EnableEch = AppConfig.EnableEch,
-                        DohUrl = AppConfig.EnableEch ? HoYoShadeHub.Core.Networking.DohService.GetCurrentDohUrl() : "",
+                        DohUrl = AppConfig.EnableDoh ? HoYoShadeHub.Core.Networking.DohService.GetCurrentDohUrl() : "",
                         TotalBytes = selectedAsset?.Size ?? 0
                     };
                     _logger.LogInformation("Install request: Keyword={Keyword}, TargetPath={TargetPath}, PresetsHandling={PresetsHandling}, Url={Url}", keyword, targetPath, presetsHandling, tryUrl);

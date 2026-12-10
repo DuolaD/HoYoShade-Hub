@@ -23,12 +23,8 @@ internal class HoYoShadeInstallController : HoYoShadeInstaller.HoYoShadeInstalle
     {
         try
         {
-            HoYoShadeHub.Core.Networking.DohService.EnableEch = request.EnableEch;
-            HoYoShadeHub.Core.Networking.DohService.Enabled = request.EnableEch;
-            if (request.EnableEch && !string.IsNullOrWhiteSpace(request.DohUrl))
-            {
-                HoYoShadeHub.Core.Networking.DohService.SetProviderByUrl(request.DohUrl);
-            }
+            // The DoH switch comes from enable_doh (it used to be taken from the ECH switch).
+            RpcNetworkSettings.Apply(request.EnableDoh, request.EnableEch, request.DohUrl);
             _ = _service.StartInstallAsync(
                 request.DownloadUrl,
                 request.TargetPath,
@@ -78,12 +74,8 @@ internal class HoYoShadeInstallController : HoYoShadeInstaller.HoYoShadeInstalle
     {
         try
         {
-            HoYoShadeHub.Core.Networking.DohService.EnableEch = request.EnableEch;
-            HoYoShadeHub.Core.Networking.DohService.Enabled = request.EnableEch;
-            if (request.EnableEch && !string.IsNullOrWhiteSpace(request.DohUrl))
-            {
-                HoYoShadeHub.Core.Networking.DohService.SetProviderByUrl(request.DohUrl);
-            }
+            // The DoH switch comes from enable_doh (it used to be taken from the ECH switch).
+            RpcNetworkSettings.Apply(request.EnableDoh, request.EnableEch, request.DohUrl);
             var installTarget = (ReShadeInstallTarget)request.InstallTarget;
             string proxyUrl = request.DownloadServer;
 

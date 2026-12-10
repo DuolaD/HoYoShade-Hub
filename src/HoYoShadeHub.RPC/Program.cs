@@ -89,22 +89,7 @@ public static class RpcRunner
             options.MaxReceiveMessageSize = 64 << 20;
         });
 
-        builder.Services.AddHttpClient().ConfigureHttpClientDefaults(config =>
-        {
-            config.RemoveAllLoggers();
-            config.ConfigureHttpClient(client =>
-            {
-                client.DefaultRequestHeaders.Add("User-Agent", $"HoYoShadeHub.RPC/{AppConfig.AppVersion}");
-                client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher;
-            });
-            config.ConfigurePrimaryHttpMessageHandler(() => new EchFallbackHttpMessageHandler(new SocketsHttpHandler
-            {
-                AutomaticDecompression = DecompressionMethods.All,
-                EnableMultipleHttp2Connections = true,
-                EnableMultipleHttp3Connections = true,
-            }));
-        });
-        builder.Services.AddHttpClient<HoYoPlayClient>().AddPolicyHandler(GetHttpRetryPolicy());
+        ConfigureHttpClients(builder.Services);
 
 
         builder.Logging.ClearProviders();
@@ -131,6 +116,27 @@ public static class RpcRunner
         app.MapGrpcService<HoYoShadeInstallController>();
 
         app.Run();
+    }
+
+
+    /// <summary>
+    /// HttpClient registration of the RPC process. Same handler as the main app (DohService.CreateSocketsHttpHandler):
+    /// DoH resolution, ECH through curl and the HTTP/3 limit follow DohService's settings, which the main app sends
+    /// with SetEnviroment and with each install request (see RpcNetworkSettings).
+    /// </summary>
+    public static void ConfigureHttpClients(IServiceCollection services)
+    {
+        services.AddHttpClient().ConfigureHttpClientDefaults(config =>
+        {
+            config.RemoveAllLoggers();
+            config.ConfigureHttpClient(client =>
+            {
+                client.DefaultRequestHeaders.Add("User-Agent", $"HoYoShadeHub.RPC/{AppConfig.AppVersion}");
+                client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher;
+            });
+            config.ConfigurePrimaryHttpMessageHandler(() => DohService.CreateSocketsHttpHandler());
+        });
+        services.AddHttpClient<HoYoPlayClient>().AddPolicyHandler(GetHttpRetryPolicy());
     }
 
 

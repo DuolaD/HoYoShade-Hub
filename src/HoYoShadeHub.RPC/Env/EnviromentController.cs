@@ -53,6 +53,7 @@ internal class EnviromentController : Env.EnvBase
     {
         LifecycleManager.SetParentProcess(request.ParentProcessId, request.KeepRunningOnExited);
         _gameInstallHelper.SetRateLimiter(request.DownloadRateLimit);
+        RpcNetworkSettings.Apply(request.EnableDoh, request.EnableEch, (HoYoShadeHub.Core.Networking.DohProvider)request.DohProvider);
         return Task.FromResult(new EmptyMessage());
     }
 
