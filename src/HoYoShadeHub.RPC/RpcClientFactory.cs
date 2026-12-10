@@ -59,6 +59,15 @@ public static class RpcClientFactory
 
 
 
+    /// <summary>
+    /// One channel for the whole process. A GrpcChannel is meant to be reused: calls are multiplexed over one
+    /// HTTP/2 pipe connection, and if the RPC process restarts, the handler opens a new pipe connection on the next call.
+    /// (Creating a channel per call opened a new pipe connection every time, and those stayed open until the
+    /// handler's idle timeout, about a minute.)
+    /// </summary>
+    private static readonly Lazy<GrpcChannel> _channel = new(CreateChannel, LazyThreadSafetyMode.ExecutionAndPublication);
+
+
     private static GrpcChannel CreateChannel()
     {
         var connectionFactory = new NamedPipesConnectionFactory(AppConfig.MutexAndPipeName);
@@ -67,6 +76,9 @@ public static class RpcClientFactory
             ConnectCallback = connectionFactory.ConnectAsync,
             // 防止因为系统代理无法建立连接
             UseProxy = false,
+            // Long-running streaming calls (install progress) share the connection with short calls; open another
+            // pipe connection instead of queueing when the server's stream limit is reached.
+            EnableMultipleHttp2Connections = true,
         };
         return GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions
         {
@@ -79,7 +91,7 @@ public static class RpcClientFactory
 
     public static T CreateRpcClient<T>() where T : ClientBase<T>
     {
-        return (T)Activator.CreateInstance(typeof(T), CreateChannel())!;
+        return (T)Activator.CreateInstance(typeof(T), _channel.Value)!;
     }
 
 
