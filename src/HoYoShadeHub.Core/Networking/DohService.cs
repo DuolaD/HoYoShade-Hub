@@ -220,8 +220,10 @@ public static class DohService
             PooledConnectionIdleTimeout = TimeSpan.FromSeconds(15),
         };
 
-        // ECH (curl) -> HTTP version limit while DoH is on (no HTTP/3, see DohHttpVersionLimitHandler) -> sockets.
-        return new EchFallbackHttpMessageHandler(new DohHttpVersionLimitHandler(socketsHandler, enabled), enableEch, provider);
+        // GitHub rate-limit marker (outermost, so it also sees curl's responses) -> ECH (curl)
+        // -> HTTP version limit while DoH is on (no HTTP/3, see DohHttpVersionLimitHandler) -> sockets.
+        return new GitHubRateLimitMarkerHandler(
+            new EchFallbackHttpMessageHandler(new DohHttpVersionLimitHandler(socketsHandler, enabled), enableEch, provider));
     }
 
 
