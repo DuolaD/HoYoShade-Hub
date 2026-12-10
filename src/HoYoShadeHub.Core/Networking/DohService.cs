@@ -47,12 +47,13 @@ public static class DohService
     {
         AutomaticDecompression = DecompressionMethods.All,
         EnableMultipleHttp2Connections = true,
-        EnableMultipleHttp3Connections = true,
         AllowAutoRedirect = false,
         ConnectCallback = ConnectDohEndpointAsync,
     })
     {
-        DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
+        // Same policy as CreateDohRequest, for any future GetAsync-style call on this client.
+        DefaultRequestVersion = HttpVersion.Version20,
+        DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
     };
 
     private static readonly Dictionary<DohProvider, DohProviderEndpoint> _providerEndpoints = new()
@@ -833,14 +834,34 @@ public static class DohService
         var endpoint = GetProviderEndpoint(providerOverride ?? _provider);
         string url = $"{endpoint.DohEndpoint}?dns={dnsParam}";
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Accept.ParseAdd("application/dns-message");
+        using var request = CreateDohRequest(url);
 
         using var response = await _dohHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
 
         byte[] responseMessage = await response.Content.ReadAsByteArrayAsync(cancellationToken);
         return ParseDnsResponse(responseMessage, queryType, queryId);
+    }
+
+
+
+    /// <summary>
+    /// Builds a DoH GET request. RFC 8484 recommends HTTP/2 and some providers (Quad9) answer HTTP/1.1 with
+    /// 505, so HTTP/2 is requested, with HTTP/1.1 still allowed for servers that do not offer h2.
+    /// HTTP/3 is not allowed: QUIC connections bypass ConnectDohEndpointAsync (they would resolve the DoH
+    /// host through the system DNS).
+    /// The version must be set on the message itself: HttpClient.DefaultRequestVersion/DefaultVersionPolicy
+    /// only apply to requests created by GetAsync and friends, not to a message passed to SendAsync.
+    /// </summary>
+    private static HttpRequestMessage CreateDohRequest(string url)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, url)
+        {
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+        };
+        request.Headers.Accept.ParseAdd("application/dns-message");
+        return request;
     }
 
 
@@ -1029,8 +1050,7 @@ public static class DohService
             var endpoint = GetProviderEndpoint(providerOverride ?? _provider);
             string url = $"{endpoint.DohEndpoint}?dns={dnsParam}";
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Accept.ParseAdd("application/dns-message");
+            using var request = CreateDohRequest(url);
 
             using var response = await _dohHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
