@@ -525,6 +525,15 @@ public static class DohService
             return [];
         }
 
+        // DoH disabled: the primary addresses already come from Dns.GetHostAddressesAsync, which returns
+        // every address family the system resolver knows. Asking again cannot find more, and asking the
+        // DoH provider would ignore the user's setting (and stall for seconds where DoH is blocked).
+        bool isEnabled = enabledOverride ?? _enabled;
+        if (!isEnabled)
+        {
+            return [];
+        }
+
         bool hasLocalIPv4 = HasLocalIPv4();
         AddressFamily secondaryFamily = hasLocalIPv4 ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork;
 
