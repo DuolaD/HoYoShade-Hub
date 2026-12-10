@@ -1335,6 +1335,14 @@ public class HoYoShadeInstallService
         {
             startInfo.ArgumentList.Add("--doh-url");
             startInfo.ArgumentList.Add(dohUrl);
+
+            // curl resolves the DoH server's own name with the system DNS; pin it to the bootstrap IPs instead.
+            string? dohResolve = await HoYoShadeHub.Core.Networking.DohService.GetCurlDohResolveArgumentAsync(dohUrl, cancellationToken);
+            if (dohResolve != null)
+            {
+                startInfo.ArgumentList.Add("--resolve");
+                startInfo.ArgumentList.Add(dohResolve);
+            }
         }
         startInfo.ArgumentList.Add("-L");
         startInfo.ArgumentList.Add("-f");

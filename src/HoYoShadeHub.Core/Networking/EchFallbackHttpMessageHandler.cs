@@ -139,6 +139,14 @@ public class EchFallbackHttpMessageHandler : DelegatingHandler
         {
             startInfo.ArgumentList.Add("--doh-url");
             startInfo.ArgumentList.Add(dohUrl);
+
+            // curl resolves the DoH server's own name with the system DNS; pin it to the bootstrap IPs instead.
+            string? dohResolve = await DohService.GetCurlDohResolveArgumentAsync(dohUrl, cancellationToken);
+            if (dohResolve != null)
+            {
+                startInfo.ArgumentList.Add("--resolve");
+                startInfo.ArgumentList.Add(dohResolve);
+            }
         }
 
         // -s: no progress meter; -S: still print errors to stderr (used in exception messages).

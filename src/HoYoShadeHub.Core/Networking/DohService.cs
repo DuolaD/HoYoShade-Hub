@@ -331,6 +331,60 @@ public static class DohService
         return GetProviderEndpoint(_provider).DohEndpoint;
     }
 
+    /// <summary>
+    /// Value for curl's <c>--resolve</c> option that pins the host of <paramref name="dohUrl"/> to the IPs found
+    /// through the bootstrap DNS (the same IPs DohService itself connects to), e.g.
+    /// <c>cloudflare-dns.com:443:104.16.248.249,[2606:4700::6810:f8f9]</c>.
+    /// <para>
+    /// curl's <c>--doh-url</c> resolves the DoH server's own host name with its normal resolver, i.e. the system DNS.
+    /// Passing this keeps curl's DoH working where the system DNS blocks or poisons the DoH server's name.
+    /// </para>
+    /// Returns null when the URL is not one of the known providers or the bootstrap lookup found nothing;
+    /// curl then resolves the DoH server itself as before.
+    /// </summary>
+    public static async Task<string?> GetCurlDohResolveArgumentAsync(string? dohUrl, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(dohUrl) || !Uri.TryCreate(dohUrl, UriKind.Absolute, out var uri))
+        {
+            return null;
+        }
+
+        var endpoint = _providerEndpoints.Values.FirstOrDefault(e => string.Equals(e.DohHost, uri.Host, StringComparison.OrdinalIgnoreCase));
+        if (endpoint == null)
+        {
+            return null;
+        }
+
+        IPAddress[] addresses = GetCachedDohServerAddresses(endpoint.DohHost);
+        if (addresses.Length == 0)
+        {
+            try
+            {
+                addresses = await ResolveByBootstrapDnsAsync(endpoint.DohHost, endpoint.BootstrapDnsServers, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                return null;
+            }
+
+            // Stored only if this is the current provider (see SetCachedDohServerAddresses).
+            SetCachedDohServerAddresses(endpoint.DohHost, addresses);
+        }
+
+        if (addresses.Length == 0)
+        {
+            return null;
+        }
+
+        string list = string.Join(",", OrderAddressesByPreference(addresses)
+            .Select(ip => ip.AddressFamily == AddressFamily.InterNetworkV6 ? $"[{ip}]" : ip.ToString()));
+        return $"{uri.Host}:{uri.Port}:{list}";
+    }
+
 
 
     private static async ValueTask<Stream> ConnectWithDohAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken, DohProvider? providerOverride = null, bool? enabledOverride = null)
