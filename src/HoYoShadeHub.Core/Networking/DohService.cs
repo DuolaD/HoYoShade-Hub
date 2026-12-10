@@ -211,14 +211,17 @@ public static class DohService
 
     public static HttpMessageHandler CreateSocketsHttpHandler(DohProvider? provider = null, bool? enabled = null, bool? enableEch = null)
     {
-        return new EchFallbackHttpMessageHandler(new SocketsHttpHandler
+        var socketsHandler = new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
             EnableMultipleHttp2Connections = true,
             EnableMultipleHttp3Connections = true,
             ConnectCallback = (context, cancellationToken) => ConnectWithDohAsync(context, cancellationToken, provider, enabled),
             PooledConnectionIdleTimeout = TimeSpan.FromSeconds(15),
-        }, enableEch, provider);
+        };
+
+        // ECH (curl) -> HTTP version limit while DoH is on (no HTTP/3, see DohHttpVersionLimitHandler) -> sockets.
+        return new EchFallbackHttpMessageHandler(new DohHttpVersionLimitHandler(socketsHandler, enabled), enableEch, provider);
     }
 
 
