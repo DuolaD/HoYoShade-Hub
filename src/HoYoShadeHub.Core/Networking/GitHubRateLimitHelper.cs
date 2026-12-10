@@ -40,8 +40,9 @@ public static class GitHubRateLimitHelper
             }
         }
 
-        return ex.Message.Contains("rate limit", StringComparison.OrdinalIgnoreCase) ||
-               ex.Message.Contains("403", StringComparison.OrdinalIgnoreCase) ||
-               ex.Message.Contains("429", StringComparison.OrdinalIgnoreCase);
+        // GitHub's own rate-limit text ("API rate limit exceeded", "secondary rate limit").
+        // No longer matching "403"/"429" anywhere in the message: byte counts, ports, URLs and Windows error codes
+        // contain those digits too, and the real error was then hidden behind the rate-limit message.
+        return ex.Message.Contains("rate limit", StringComparison.OrdinalIgnoreCase);
     }
 }
