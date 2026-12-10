@@ -259,7 +259,7 @@ public static class DohService
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
 
-            if (await TryConnectAsync(addresses, 443, timeoutCts.Token) is Stream stream)
+            if ((await TryConnectAsync(addresses, 443, timeoutCts.Token)).Stream is Stream stream)
             {
                 stopwatch.Stop();
                 // Only the handshake is measured; close the probe connection right away.
@@ -333,20 +333,40 @@ public static class DohService
     private static async ValueTask<Stream> ConnectWithDohAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken, DohProvider? providerOverride = null, bool? enabledOverride = null)
     {
         string host = context.DnsEndPoint.Host;
+        int port = context.DnsEndPoint.Port;
         var addresses = await ResolveHostAddressesAsync(host, cancellationToken, providerOverride, enabledOverride);
         addresses = OrderAddressesByPreference(addresses);
 
-        if (await TryConnectAsync(addresses, context.DnsEndPoint.Port, cancellationToken) is Stream primaryStream)
+        var primary = await TryConnectAsync(addresses, port, cancellationToken);
+        if (primary.Stream != null)
         {
-            return primaryStream;
+            return primary.Stream;
         }
 
         var fallbackFamilyAddresses = await ResolveFallbackFamilyAddressesAsync(host, addresses, cancellationToken, providerOverride, enabledOverride);
         fallbackFamilyAddresses = OrderAddressesByPreference(fallbackFamilyAddresses);
 
-        if (await TryConnectAsync(fallbackFamilyAddresses, context.DnsEndPoint.Port, cancellationToken) is Stream fallbackStream)
+        var fallback = await TryConnectAsync(fallbackFamilyAddresses, port, cancellationToken);
+        if (fallback.Stream != null)
         {
-            return fallbackStream;
+            return fallback.Stream;
+        }
+
+        ThrowConnectFailure(fallback.Error ?? primary.Error);
+        return null!; // unreachable
+    }
+
+    /// <summary>
+    /// Rethrows the real reason the connection failed (refused, timed out, unreachable, ...) with its original
+    /// stack trace, so it reaches the caller and the logs instead of a generic "host not found".
+    /// HostNotFound is only used when there was no address to connect to at all.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void ThrowConnectFailure(Exception? error)
+    {
+        if (error != null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
         }
 
         throw new SocketException((int)SocketError.HostNotFound);
@@ -362,14 +382,17 @@ public static class DohService
 
         // Only returns IPs recorded for this exact host (and not expired).
         IPAddress[] cached = GetCachedDohServerAddresses(host);
+        Exception? cachedError = null;
         if (cached.Length > 0)
         {
-            if (await TryConnectAsync(OrderAddressesByPreference(cached), port, cancellationToken) is Stream cachedStream)
+            var cachedAttempt = await TryConnectAsync(OrderAddressesByPreference(cached), port, cancellationToken);
+            if (cachedAttempt.Stream != null)
             {
-                return cachedStream;
+                return cachedAttempt.Stream;
             }
 
             // The cached IPs stopped answering (server moved, route blocked, ...): forget them and resolve again.
+            cachedError = cachedAttempt.Error;
             InvalidateDohServerAddresses(host, cached);
         }
 
@@ -377,12 +400,14 @@ public static class DohService
         SetCachedDohServerAddresses(host, addresses);
 
         addresses = OrderAddressesByPreference(addresses);
-        if (await TryConnectAsync(addresses, port, cancellationToken) is Stream stream)
+        var attempt = await TryConnectAsync(addresses, port, cancellationToken);
+        if (attempt.Stream != null)
         {
-            return stream;
+            return attempt.Stream;
         }
 
-        throw new SocketException((int)SocketError.HostNotFound);
+        ThrowConnectFailure(attempt.Error ?? cachedError);
+        return null!; // unreachable
     }
 
     private static IPAddress[] GetCachedDohServerAddresses(string dohHost)
@@ -435,31 +460,110 @@ public static class DohService
         }
     }
 
-    private static async Task<Stream?> TryConnectAsync(IPAddress[] addresses, int port, CancellationToken cancellationToken)
+    /// <summary>
+    /// Delay before the next address is tried while earlier attempts are still pending
+    /// ("Connection Attempt Delay", RFC 8305 section 5).
+    /// </summary>
+    private static readonly TimeSpan ConnectionAttemptDelay = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// Connects to the first address that answers. Attempts are started in order, one every
+    /// <see cref="ConnectionAttemptDelay"/> (or immediately after the previous attempt failed), and run
+    /// side by side, so an address that silently drops packets no longer blocks the next ones for the
+    /// OS connect timeout (~21 s on Windows).
+    /// Returns the stream, or null and the last connect error when every address failed.
+    /// Only the caller's cancellation is thrown.
+    /// </summary>
+    private static async Task<(Stream? Stream, Exception? Error)> TryConnectAsync(IPAddress[] addresses, int port, CancellationToken cancellationToken)
     {
-        Exception? lastException = null;
-        foreach (var ip in addresses)
+        if (addresses.Length == 0)
         {
-            var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-            try
-            {
-                await socket.ConnectAsync(ip, port, cancellationToken);
-                return new NetworkStream(socket, ownsSocket: true);
-            }
-            catch (OperationCanceledException)
-            {
-                socket.Dispose();
-                throw;
-            }
-            catch (Exception ex)
-            {
-                lastException = ex;
-                socket.Dispose();
-            }
+            return (null, null);
         }
 
-        _ = lastException;
-        return null;
+        using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pending = new List<Task<Socket>>();
+        Exception? lastError = null;
+        int next = 0;
+
+        try
+        {
+            pending.Add(ConnectSocketAsync(addresses[next++], port, raceCts.Token));
+
+            while (pending.Count > 0)
+            {
+                Task? delay = next < addresses.Length ? Task.Delay(ConnectionAttemptDelay, raceCts.Token) : null;
+                var waitFor = delay == null ? pending.ToArray<Task>() : [.. pending, delay];
+                var finished = await Task.WhenAny(waitFor);
+
+                if (finished == delay)
+                {
+                    // Nothing answered yet: start the next address alongside the pending ones.
+                    pending.Add(ConnectSocketAsync(addresses[next++], port, raceCts.Token));
+                    continue;
+                }
+
+                var attempt = (Task<Socket>)finished;
+                pending.Remove(attempt);
+
+                if (attempt.IsCompletedSuccessfully)
+                {
+                    var socket = attempt.Result;
+                    // Same as the default SocketsHttpHandler connect: no Nagle delay for small writes (HTTP/2 frames, TLS).
+                    socket.NoDelay = true;
+                    return (new NetworkStream(socket, ownsSocket: true), null);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                lastError = attempt.Exception?.InnerException ?? lastError;
+
+                // This address failed: start the next one right away instead of waiting for the delay.
+                if (next < addresses.Length)
+                {
+                    pending.Add(ConnectSocketAsync(addresses[next++], port, raceCts.Token));
+                }
+            }
+
+            return (null, lastError);
+        }
+        finally
+        {
+            raceCts.Cancel();
+            foreach (var loser in pending)
+            {
+                // An attempt may still complete between the winner and the cancellation: close that socket.
+                _ = loser.ContinueWith(
+                    static t =>
+                    {
+                        if (t.IsCompletedSuccessfully)
+                        {
+                            t.Result.Dispose();
+                        }
+                        else
+                        {
+                            _ = t.Exception; // observed: a late failure of a losing attempt is expected
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+        }
+    }
+
+    private static async Task<Socket> ConnectSocketAsync(IPAddress address, int port, CancellationToken cancellationToken)
+    {
+        var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            await socket.ConnectAsync(address, port, cancellationToken);
+            return socket;
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
     }
 
 
