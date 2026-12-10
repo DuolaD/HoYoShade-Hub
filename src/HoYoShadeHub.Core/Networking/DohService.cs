@@ -960,24 +960,95 @@ public static class DohService
             _ => throw new ArgumentOutOfRangeException(nameof(type)),
         };
 
-        byte[] queryMessage = BuildDnsQueryMessage(host, queryType, out ushort queryId);
+        byte[] queryMessage = BuildDnsQueryMessage(host, queryType);
 
         using var socket = new Socket(dnsServer.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
         await socket.ConnectAsync(new IPEndPoint(dnsServer, 53), cancellationToken);
         await socket.SendAsync(queryMessage, SocketFlags.None, cancellationToken);
 
-        var buffer = new byte[2048];
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(3));
-        int received = await socket.ReceiveAsync(buffer, SocketFlags.None, timeoutCts.Token);
-        if (received <= 0)
+        return await ReceiveDnsResponseAsync(
+            (buffer, ct) => socket.ReceiveAsync(buffer, SocketFlags.None, ct),
+            queryMessage, queryType, timeoutCts.Token);
+    }
+
+
+
+    /// <summary>
+    /// Waits for the answer to <paramref name="query"/> among the datagrams received. A packet that is not an answer
+    /// to this query (another ID, not a response, another question) is a stray or forged packet: it is ignored and
+    /// the wait goes on until the real answer arrives or the timeout cancels <paramref name="cancellationToken"/>.
+    /// (Before, the first packet was taken as is, so any such packet made the lookup fail or answer wrongly.)
+    /// </summary>
+    internal static async Task<(IPAddress[] Addresses, long MinTtl)> ReceiveDnsResponseAsync(
+        Func<Memory<byte>, CancellationToken, ValueTask<int>> receive, byte[] query, ushort queryType, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[2048];
+        while (true)
         {
-            return ([], 0);
+            int received = await receive(buffer, cancellationToken);
+            byte[] packet = buffer.AsSpan(0, received).ToArray();
+            if (!IsResponseTo(packet, query))
+            {
+                continue;
+            }
+
+            return ParseDnsResponse(packet, queryType, query);
+        }
+    }
+
+
+
+    /// <summary>
+    /// True if <paramref name="response"/> is a DNS response to <paramref name="query"/> (a message built by
+    /// <see cref="BuildDnsQueryMessage"/>, i.e. a header and exactly one question): same ID, QR bit set,
+    /// one question, and that question is the one asked (name compared case-insensitively, type and class).
+    /// </summary>
+    internal static bool IsResponseTo(ReadOnlySpan<byte> response, ReadOnlySpan<byte> query)
+    {
+        if (response.Length < 12 || query.Length < 12)
+        {
+            return false;
         }
 
-        var response = new byte[received];
-        Buffer.BlockCopy(buffer, 0, response, 0, received);
-        return ParseDnsResponse(response, queryType, queryId);
+        // ID
+        if (response[0] != query[0] || response[1] != query[1])
+        {
+            return false;
+        }
+
+        // QR = 1: a response, not a query
+        if ((response[2] & 0x80) == 0)
+        {
+            return false;
+        }
+
+        // Exactly one question, echoing ours
+        if (BinaryPrimitives.ReadUInt16BigEndian(response.Slice(4, 2)) != 1)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> askedQuestion = query[12..];
+        if (response.Length < 12 + askedQuestion.Length)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> echoedQuestion = response.Slice(12, askedQuestion.Length);
+        for (int i = 0; i < askedQuestion.Length; i++)
+        {
+            byte a = echoedQuestion[i], b = askedQuestion[i];
+            if (a != b && ToLowerAscii(a) != ToLowerAscii(b))
+            {
+                return false;
+            }
+        }
+
+        return true;
+
+        static byte ToLowerAscii(byte c) => c is >= (byte)'A' and <= (byte)'Z' ? (byte)(c + 32) : c;
     }
 
 
@@ -991,7 +1062,7 @@ public static class DohService
             _ => throw new ArgumentOutOfRangeException(nameof(type)),
         };
 
-        byte[] queryMessage = BuildDnsQueryMessage(host, queryType, out ushort queryId);
+        byte[] queryMessage = BuildDnsQueryMessage(host, queryType);
         string dnsParam = Convert.ToBase64String(queryMessage).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
         var endpoint = GetProviderEndpoint(providerOverride ?? _provider);
@@ -1003,7 +1074,7 @@ public static class DohService
         response.EnsureSuccessStatusCode();
 
         byte[] responseMessage = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-        return ParseDnsResponse(responseMessage, queryType, queryId);
+        return ParseDnsResponse(responseMessage, queryType, queryMessage);
     }
 
 
@@ -1029,7 +1100,7 @@ public static class DohService
 
 
 
-    private static byte[] BuildDnsQueryMessage(string host, ushort queryType, out ushort queryId)
+    private static byte[] BuildDnsQueryMessage(string host, ushort queryType)
     {
         var labels = host.Trim('.').Split('.', StringSplitOptions.RemoveEmptyEntries);
         if (labels.Length == 0)
@@ -1039,8 +1110,9 @@ public static class DohService
 
         int qnameLength = labels.Sum(x => x.Length + 1) + 1;
         byte[] message = new byte[12 + qnameLength + 4];
-        ushort id = (ushort)Random.Shared.Next(ushort.MaxValue + 1);
-        queryId = id;
+        // Transaction ID from a cryptographic RNG: Random.Shared is not meant to be unpredictable, and the ID is
+        // (with the source port) what an off-path attacker has to guess to forge a UDP answer.
+        ushort id = (ushort)System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 0x10000);
         BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(0, 2), id);
         BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(2, 2), 0x0100);
         BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(4, 2), 1);
@@ -1069,23 +1141,22 @@ public static class DohService
 
 
 
-    private static (IPAddress[] Addresses, long MinTtl) ParseDnsResponse(byte[] message, ushort expectedType, ushort? expectedId = null)
+    private static (IPAddress[] Addresses, long MinTtl) ParseDnsResponse(byte[] message, ushort expectedType, byte[] query)
     {
-        if (message.Length < 12)
+        // Answer to this exact query: same ID, QR set, our question echoed.
+        if (!IsResponseTo(message, query))
         {
             return ([], 0);
         }
 
-        if (expectedId.HasValue)
+        ushort flags = BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(2, 2));
+
+        // TC = 1: the answer was truncated, so its answer section is incomplete; do not use a partial address list.
+        if ((flags & 0x0200) != 0)
         {
-            ushort id = BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(0, 2));
-            if (id != expectedId.Value)
-            {
-                return ([], 0);
-            }
+            return ([], 0);
         }
 
-        ushort flags = BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(2, 2));
         int rcode = flags & 0x000F;
         if (rcode != 0)
         {
@@ -1207,7 +1278,7 @@ public static class DohService
 
         try
         {
-            byte[] queryMessage = BuildDnsQueryMessage(host, 65, out ushort queryId);
+            byte[] queryMessage = BuildDnsQueryMessage(host, 65);
             string dnsParam = Convert.ToBase64String(queryMessage).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
             var endpoint = GetProviderEndpoint(providerOverride ?? _provider);
@@ -1219,7 +1290,7 @@ public static class DohService
             response.EnsureSuccessStatusCode();
 
             byte[] responseMessage = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-            bool supported = ParseDnsResponse65(responseMessage, queryId);
+            bool supported = ParseDnsResponse65(responseMessage, queryMessage);
 
             if (providerOverride == null)
             {
@@ -1242,23 +1313,20 @@ public static class DohService
         }
     }
 
-    private static bool ParseDnsResponse65(byte[] message, ushort? expectedId = null)
+    private static bool ParseDnsResponse65(byte[] message, byte[] query)
     {
-        if (message.Length < 12)
+        // Same checks as ParseDnsResponse: answer to this exact query, not truncated.
+        if (!IsResponseTo(message, query))
         {
             return false;
         }
 
-        if (expectedId.HasValue)
+        ushort flags = BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(2, 2));
+        if ((flags & 0x0200) != 0)
         {
-            ushort id = BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(0, 2));
-            if (id != expectedId.Value)
-            {
-                return false;
-            }
+            return false;
         }
 
-        ushort flags = BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(2, 2));
         int rcode = flags & 0x000F;
         if (rcode != 0)
         {
