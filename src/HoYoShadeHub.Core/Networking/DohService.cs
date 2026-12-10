@@ -231,7 +231,7 @@ public static class DohService
             // Dropped by SetCachedDohServerAddresses if the provider was switched while this lookup ran.
             SetCachedDohServerAddresses(endpoint.DohHost, addresses);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
@@ -258,14 +258,17 @@ public static class DohService
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
 
-            if (await TryConnectAsync(addresses, 443, timeoutCts.Token) is not null)
+            if (await TryConnectAsync(addresses, 443, timeoutCts.Token) is Stream stream)
             {
                 stopwatch.Stop();
+                // Only the handshake is measured; close the probe connection right away.
+                await stream.DisposeAsync();
                 return stopwatch.ElapsedMilliseconds;
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            // Only the caller's cancellation propagates; the internal 10 s timeout and bootstrap timeouts mean -1.
             throw;
         }
         catch
@@ -500,7 +503,7 @@ public static class DohService
             {
                 (addresses, ttl) = await ResolveViaDohAsync(host, cancellationToken, providerOverride);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
@@ -703,20 +706,47 @@ public static class DohService
 
 
 
+    /// <summary>
+    /// Queries all bootstrap servers at the same time and returns the first non-empty answer.
+    /// A server that does not answer (3 s timeout) or fails only removes itself from the race,
+    /// so the worst case is one timeout instead of one per server.
+    /// </summary>
     private static async Task<IPAddress[]> QueryBootstrapServersForTypeAsync(string host, string type, IPAddress[] dnsServers, CancellationToken cancellationToken)
     {
-        var result = new HashSet<IPAddress>();
-
-        foreach (var server in dnsServers)
+        if (dnsServers.Length == 0)
         {
-            var query = await QueryDnsServerRecordSafeAsync(host, type, server, cancellationToken);
-            foreach (var address in query.Addresses)
-            {
-                result.Add(address);
-            }
+            return [];
         }
 
-        return result.ToArray();
+        // Cancelled once a winner is found, so the remaining queries stop waiting for their timeout.
+        using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pending = dnsServers
+            .Select(server => QueryDnsServerRecordSafeAsync(host, type, server, raceCts.Token))
+            .ToList();
+
+        try
+        {
+            while (pending.Count > 0)
+            {
+                var finished = await Task.WhenAny(pending);
+                pending.Remove(finished);
+
+                // Throws only if the caller cancelled: QueryDnsServerRecordSafeAsync turns everything else
+                // (timeout, unreachable server, bad response) into an empty result.
+                var query = await finished;
+                if (query.Addresses.Length > 0)
+                {
+                    return query.Addresses;
+                }
+            }
+
+            return [];
+        }
+        finally
+        {
+            // Stop the losers; their tasks end as cancelled and are not observed (no unobserved-exception noise).
+            raceCts.Cancel();
+        }
     }
 
 
@@ -727,7 +757,7 @@ public static class DohService
         {
             return await QueryDohRecordAsync(host, type, cancellationToken, providerOverride);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
@@ -745,7 +775,7 @@ public static class DohService
         {
             return await QueryDnsServerRecordAsync(host, type, dnsServer, cancellationToken);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
@@ -1014,7 +1044,7 @@ public static class DohService
             }
             return supported;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
