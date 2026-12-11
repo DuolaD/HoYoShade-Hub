@@ -59,7 +59,9 @@ internal class SetupService
             return null;
         }
 
-        string setupPath = Path.Combine(AppConfig.CacheFolder, detail.Setup.FileName);
+        // The file name comes from unsigned release info and the file is later started as administrator:
+        // only accept a plain file name, so it is always saved inside the cache folder.
+        string setupPath = Path.Combine(AppConfig.CacheFolder, UpdatePathGuard.GetFileNameOnly(detail.Setup.FileName, "setup file name"));
         string rawUrl = detail.Setup.Url;
         long size = detail.Setup.Size;
         string hash = detail.Setup.Hash;

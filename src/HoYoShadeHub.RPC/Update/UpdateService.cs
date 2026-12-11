@@ -108,10 +108,17 @@ internal class UpdateService
             await UpdateAsync(cancellationToken);
             _logger.LogInformation("Update finished");
         }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("Prepare for update canceled");
+            State = UpdateState.Stop;
+        }
         catch (Exception ex)
         {
+            // Stop means "cancelled by the user" to the client, so a real failure must be reported as Error.
             _logger.LogError(ex, "Prepare for update");
-            State = UpdateState.Stop;
+            ErrorMessage = ex.Message;
+            State = UpdateState.Error;
         }
     }
 
@@ -162,6 +169,8 @@ internal class UpdateService
     {
         try
         {
+            // Check every path in the manifest before anything is downloaded, written or deleted.
+            ValidateManifestPaths();
             BackupVersionIni();
             State = UpdateState.Downloading;
             await DownloadFilesAsync(cancellationToken);
@@ -185,6 +194,32 @@ internal class UpdateService
             State = UpdateState.Error;
             ErrorMessage = ex.Message;
             RestoreVersionIni();
+        }
+    }
+
+
+
+    /// <summary>
+    /// The manifest is not signed and this process runs as administrator: make sure every path it names stays
+    /// inside the install folder, and every file id is a plain file name inside the update cache folder.
+    /// </summary>
+    private void ValidateManifestPaths()
+    {
+        foreach (var file in releaseManifest.Files ?? [])
+        {
+            UpdatePathGuard.GetPathInside(targetPath, file.Path, "file path");
+            if (file.Id is not null)
+            {
+                UpdatePathGuard.GetFileNameOnly(file.Id, "file id");
+            }
+            if (file.Patch?.Id is not null)
+            {
+                UpdatePathGuard.GetFileNameOnly(file.Patch.Id, "patch id");
+            }
+        }
+        foreach (var item in releaseManifest.DeleteFiles ?? [])
+        {
+            UpdatePathGuard.GetPathInside(targetPath, item, "path to delete");
         }
     }
 
@@ -293,7 +328,7 @@ internal class UpdateService
             url = $"{proxyUrl.TrimEnd('/')}/{url.TrimStart('/')}";
         }
         
-        string path = Path.Combine(updateCacheFolder, item.Id);
+        string path = Path.Combine(updateCacheFolder, UpdatePathGuard.GetFileNameOnly(item.Id, "file id"));
 
         using var fs = File.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
         long initialBytes = fs.Length;
@@ -357,7 +392,7 @@ internal class UpdateService
 
     private async Task DecompressOrPatchFileAsync(ReleaseFile releaseFile, CancellationToken cancellationToken = default)
     {
-        string path = Path.Combine(targetPath, releaseFile.Path);
+        string path = UpdatePathGuard.GetPathInside(targetPath, releaseFile.Path, "file path");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (releaseFile.Patch is null && currentVersionFilesHash.TryGetValue(releaseFile.Hash, out string? oldPath))
         {
@@ -365,7 +400,7 @@ internal class UpdateService
         }
         else if (releaseFile.Patch is null)
         {
-            string downloadPath = Path.Combine(updateCacheFolder, releaseFile.Id);
+            string downloadPath = Path.Combine(updateCacheFolder, UpdatePathGuard.GetFileNameOnly(releaseFile.Id, "file id"));
             if (File.Exists(downloadPath))
             {
                 using var zstdFs = File.OpenRead(downloadPath);
@@ -382,7 +417,7 @@ internal class UpdateService
             }
             else
             {
-                string patchPath = Path.Combine(updateCacheFolder, releaseFile.Patch.Id);
+                string patchPath = Path.Combine(updateCacheFolder, UpdatePathGuard.GetFileNameOnly(releaseFile.Patch.Id, "patch id"));
                 if (File.Exists(patchPath))
                 {
                     using var oldFs = File.Open(oldPath2, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -397,7 +432,7 @@ internal class UpdateService
 
     private async Task VerifyAndDownloadFileAsync(ReleaseFile releaseFile, CancellationToken cancellationToken = default)
     {
-        string path = Path.Combine(targetPath, releaseFile.Path);
+        string path = UpdatePathGuard.GetPathInside(targetPath, releaseFile.Path, "file path");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using var fs = File.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
         if (fs.Length != releaseFile.Size)
@@ -434,7 +469,7 @@ internal class UpdateService
             }
             foreach (var item in releaseManifest.DeleteFiles)
             {
-                string path = Path.Combine(targetPath, item);
+                string path = UpdatePathGuard.GetPathInside(targetPath, item, "path to delete");
                 if (File.Exists(path))
                 {
                     File.Delete(path);
