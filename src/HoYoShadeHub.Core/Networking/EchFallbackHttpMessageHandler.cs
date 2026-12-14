@@ -61,10 +61,10 @@ public class EchFallbackHttpMessageHandler : DelegatingHandler
         if (enableEch && request.RequestUri != null)
         {
             var host = request.RequestUri.Host;
-            bool isEchSupported = false;
+            byte[]? echConfig = null;
             try
             {
-                isEchSupported = await DohService.DetectEchSupportAsync(host, cancellationToken, _dohProviderOverride, enableEch);
+                echConfig = await DohService.GetEchConfigAsync(host, cancellationToken, _dohProviderOverride, enableEch);
             }
             catch (OperationCanceledException)
             {
@@ -75,15 +75,25 @@ public class EchFallbackHttpMessageHandler : DelegatingHandler
                 // Ignored
             }
 
-            if (isEchSupported)
+            if (echConfig != null)
             {
+                // Fast path: hand curl the ECH config and the host's addresses we already resolved (and cached),
+                // so the curl process does not repeat the DoH lookups itself (about half of each request's time).
+                string? targetResolve = await TryGetCurlResolveArgumentAsync(request.RequestUri, cancellationToken);
+                var response = await TryCurlExecuteAsync(request, echConfig, targetResolve, cancellationToken);
+                if (response != null)
+                {
+                    return response;
+                }
+
+                // No response: most likely the cached ECH config is stale (Cloudflare rotates its keys and curl then
+                // fails with "ECH required" instead of falling back to a plain SNI) or the pinned address stopped
+                // answering. Refresh the cached config for later requests and retry the old way, with curl doing
+                // its own DoH lookups.
+                DohService.InvalidateEchConfig(host);
                 try
                 {
-                    var response = await CurlExecuteAsync(request, cancellationToken);
-                    if (response != null)
-                    {
-                        return response;
-                    }
+                    await DohService.GetEchConfigAsync(host, cancellationToken, _dohProviderOverride, enableEch);
                 }
                 catch (OperationCanceledException)
                 {
@@ -93,6 +103,12 @@ public class EchFallbackHttpMessageHandler : DelegatingHandler
                 {
                     // Ignored
                 }
+
+                response = await TryCurlExecuteAsync(request, null, null, cancellationToken);
+                if (response != null)
+                {
+                    return response;
+                }
             }
         }
 
@@ -100,13 +116,50 @@ public class EchFallbackHttpMessageHandler : DelegatingHandler
         return await base.SendAsync(request, cancellationToken);
     }
 
+    private async Task<string?> TryGetCurlResolveArgumentAsync(Uri uri, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // The ECH path only runs with DoH on (no ECH config without DoH), so resolve through DoH.
+            return await DohService.GetCurlResolveArgumentAsync(uri.Host, uri.Port, cancellationToken, _dohProviderOverride, enabledOverride: true);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+
+    private async Task<HttpResponseMessage?> TryCurlExecuteAsync(HttpRequestMessage request, byte[]? echConfig, string? targetResolve, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await CurlExecuteAsync(request, echConfig, targetResolve, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+
     /// <summary>
     /// Sends the request through curl with ECH enabled.
     /// Returns null when curl could not produce a response (missing binary, DNS/TLS/connect failure, ...),
     /// so the caller falls back to the standard TLS path. Once a status line and headers have been received
     /// the real status code and headers are returned, including 4xx/5xx and 206.
     /// </summary>
-    private async Task<HttpResponseMessage?> CurlExecuteAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    /// <param name="echConfig">ECHConfigList to use (<c>--ech ecl:</c>); null lets curl look it up through DoH.</param>
+    /// <param name="targetResolve"><c>--resolve</c> value pinning the request's host; null lets curl resolve it through DoH.</param>
+    private async Task<HttpResponseMessage?> CurlExecuteAsync(HttpRequestMessage request, byte[]? echConfig, string? targetResolve, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -133,7 +186,18 @@ public class EchFallbackHttpMessageHandler : DelegatingHandler
 
         startInfo.ArgumentList.Add("--ech");
         startInfo.ArgumentList.Add("true");
+        if (echConfig != null)
+        {
+            startInfo.ArgumentList.Add("--ech");
+            startInfo.ArgumentList.Add($"ecl:{Convert.ToBase64String(echConfig)}");
+        }
         startInfo.ArgumentList.Add("--ca-native");
+
+        if (targetResolve != null)
+        {
+            startInfo.ArgumentList.Add("--resolve");
+            startInfo.ArgumentList.Add(targetResolve);
+        }
 
         if (!string.IsNullOrWhiteSpace(dohUrl))
         {

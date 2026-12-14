@@ -55,7 +55,8 @@ public static class DohService
 
     private static readonly ConcurrentDictionary<string, DnsCacheItem> _dnsCache = new(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly ConcurrentDictionary<string, (bool Supported, DateTimeOffset ExpireAt)> _echCache = new(StringComparer.OrdinalIgnoreCase);
+    // ECH support per host, with the ECHConfigList from the host's HTTPS record (null when not supported).
+    private static readonly ConcurrentDictionary<string, (bool Supported, byte[]? EchConfig, DateTimeOffset ExpireAt)> _echCache = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly HttpClient _dohHttpClient = new HttpClient(new SocketsHttpHandler
     {
@@ -1401,15 +1402,27 @@ public static class DohService
 
     public static async Task<bool> DetectEchSupportAsync(string host, CancellationToken cancellationToken = default, DohProvider? providerOverride = null, bool? enabledOverride = null)
     {
+        return await GetEchConfigAsync(host, cancellationToken, providerOverride, enabledOverride) != null;
+    }
+
+
+    /// <summary>
+    /// Returns the ECHConfigList published in <paramref name="host"/>'s HTTPS record (looked up through DoH),
+    /// or null when the host does not support ECH, DoH is off or the lookup failed.
+    /// Cached for 5 minutes (30 seconds after a failure) unless a provider override is given.
+    /// Passing it to curl (<c>--ech ecl:</c>) spares every curl process its own DoH lookup.
+    /// </summary>
+    public static async Task<byte[]?> GetEchConfigAsync(string host, CancellationToken cancellationToken = default, DohProvider? providerOverride = null, bool? enabledOverride = null)
+    {
         bool isEnabled = enabledOverride ?? _enabled;
         if (!isEnabled)
         {
-            return false;
+            return null;
         }
 
         if (providerOverride == null && _echCache.TryGetValue(host, out var cacheItem) && cacheItem.ExpireAt > DateTimeOffset.UtcNow)
         {
-            return cacheItem.Supported;
+            return cacheItem.EchConfig;
         }
 
         try
@@ -1426,13 +1439,13 @@ public static class DohService
             response.EnsureSuccessStatusCode();
 
             byte[] responseMessage = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-            bool supported = ParseDnsResponse65(responseMessage, queryMessage);
+            byte[]? echConfig = ParseDnsResponse65(responseMessage, queryMessage);
 
             if (providerOverride == null)
             {
-                _echCache[host] = (supported, DateTimeOffset.UtcNow.AddMinutes(5));
+                _echCache[host] = (echConfig != null, echConfig, DateTimeOffset.UtcNow.AddMinutes(5));
             }
-            return supported;
+            return echConfig;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1443,30 +1456,74 @@ public static class DohService
             // Cache failure briefly to avoid hammer if DNS fails
             if (providerOverride == null)
             {
-                _echCache[host] = (false, DateTimeOffset.UtcNow.AddSeconds(30));
+                _echCache[host] = (false, null, DateTimeOffset.UtcNow.AddSeconds(30));
             }
-            return false;
+            return null;
         }
     }
 
-    private static bool ParseDnsResponse65(byte[] message, byte[] query)
+
+    /// <summary>
+    /// Forgets the cached ECH config of <paramref name="host"/>, e.g. after the server rejected it
+    /// (Cloudflare rotates its ECH keys), so the next lookup fetches the current one.
+    /// </summary>
+    public static void InvalidateEchConfig(string host)
+    {
+        _echCache.TryRemove(host, out _);
+    }
+
+
+    /// <summary>
+    /// Value for curl's <c>--resolve</c> option that pins <paramref name="host"/> to the addresses DohService
+    /// resolves for it (DoH, with the DNS cache), e.g. <c>example.com:443:1.2.3.4,[2606:4700::1]</c>.
+    /// Spares curl its own DoH lookup for the request's host; hosts reached through redirects still go through
+    /// <c>--doh-url</c>. Returns null when nothing was found; curl then resolves the host itself as before.
+    /// </summary>
+    public static async Task<string?> GetCurlResolveArgumentAsync(string host, int port, CancellationToken cancellationToken = default, DohProvider? providerOverride = null, bool? enabledOverride = null)
+    {
+        IPAddress[] addresses;
+        try
+        {
+            addresses = await ResolveHostAddressesAsync(host, cancellationToken, providerOverride, enabledOverride);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (addresses.Length == 0)
+        {
+            return null;
+        }
+
+        string list = string.Join(",", OrderAddressesByPreference(addresses)
+            .Select(ip => ip.AddressFamily == AddressFamily.InterNetworkV6 ? $"[{ip}]" : ip.ToString()));
+        return $"{host}:{port}:{list}";
+    }
+
+    /// <summary>Returns the ech parameter (ECHConfigList) of the first HTTPS record that has one, or null.</summary>
+    private static byte[]? ParseDnsResponse65(byte[] message, byte[] query)
     {
         // Same checks as ParseDnsResponse: answer to this exact query, not truncated.
         if (!IsResponseTo(message, query))
         {
-            return false;
+            return null;
         }
 
         ushort flags = BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(2, 2));
         if ((flags & 0x0200) != 0)
         {
-            return false;
+            return null;
         }
 
         int rcode = flags & 0x000F;
         if (rcode != 0)
         {
-            return false;
+            return null;
         }
 
         ushort questionCount = BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(4, 2));
@@ -1477,7 +1534,7 @@ public static class DohService
         {
             if (!TrySkipDnsName(message, ref offset) || offset + 4 > message.Length)
             {
-                return false;
+                return null;
             }
 
             offset += 4;
@@ -1487,7 +1544,7 @@ public static class DohService
         {
             if (!TrySkipDnsName(message, ref offset) || offset + 10 > message.Length)
             {
-                return false;
+                return null;
             }
 
             ushort type = BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(offset, 2));
@@ -1501,40 +1558,41 @@ public static class DohService
 
             if (offset + rdLength > message.Length)
             {
-                return false;
+                return null;
             }
 
             if (type == 65)
             {
-                if (HasEchParam(message, offset, rdLength))
+                byte[]? echConfig = GetEchParam(message, offset, rdLength);
+                if (echConfig != null)
                 {
-                    return true;
+                    return echConfig;
                 }
             }
 
             offset += rdLength;
         }
 
-        return false;
+        return null;
     }
 
-    private static bool HasEchParam(byte[] message, int rdataStart, int rdLength)
+    private static byte[]? GetEchParam(byte[] message, int rdataStart, int rdLength)
     {
         if (rdLength < 2)
         {
-            return false;
+            return null;
         }
 
         ushort priority = BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(rdataStart, 2));
         if (priority == 0)
         {
-            return false;
+            return null;
         }
 
         int offset = rdataStart + 2;
         if (!TrySkipDnsName(message, ref offset))
         {
-            return false;
+            return null;
         }
 
         int rdataEnd = rdataStart + rdLength;
@@ -1552,13 +1610,13 @@ public static class DohService
 
             if (paramKey == 5) // ech (RFC 9460)
             {
-                return true;
+                return paramLength > 0 ? message.AsSpan(offset, paramLength).ToArray() : null;
             }
 
             offset += paramLength;
         }
 
-        return false;
+        return null;
     }
 
     private static IPAddress[] ParseIpAddresses(params string[] rawAddresses)
