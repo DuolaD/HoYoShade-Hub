@@ -55,12 +55,19 @@ internal class UpdateService
 
     public UpdateState State { get; private set; }
 
-    public int Progress_TotalFileCount { get; private set; }
+    private int progress_TotalFileCount;
+    public int Progress_TotalFileCount => progress_TotalFileCount;
 
     private int progress_DownloadFileCount;
     public int Progress_DownloadFileCount => progress_DownloadFileCount;
 
-    public long Progress_TotalBytes { get; private set; }
+    private long progress_TotalBytes;
+    public long Progress_TotalBytes => progress_TotalBytes;
+
+    /// <summary>
+    /// Files being downloaded again while verifying; the state is <see cref="UpdateState.Downloading"/> while this is above 0.
+    /// </summary>
+    private int activeRedownloads;
 
 
     private long progress_DownloadBytes;
@@ -256,23 +263,23 @@ internal class UpdateService
     {
         progress_DownloadBytes = 0;
         progress_DownloadFileCount = 0;
-        Progress_TotalBytes = 0;
-        Progress_TotalFileCount = 0;
+        progress_TotalBytes = 0;
+        progress_TotalFileCount = 0;
         if (releaseManifest.DiffVersion is null)
         {
             foreach (var item in releaseManifest.Files)
             {
                 if (!(currentVersionFilesHash?.TryGetValue(item.Hash, out var value) ?? false))
                 {
-                    Progress_TotalBytes += item.CompressedSize;
-                    Progress_TotalFileCount += 1;
+                    progress_TotalBytes += item.CompressedSize;
+                    progress_TotalFileCount += 1;
                 }
             }
         }
         else
         {
-            Progress_TotalBytes = releaseManifest.DiffSize;
-            Progress_TotalFileCount = releaseManifest.DiffFileCount;
+            progress_TotalBytes = releaseManifest.DiffSize;
+            progress_TotalFileCount = releaseManifest.DiffFileCount;
         }
 
         List<(string Id, long Size, string Hash)> list = new();
@@ -435,26 +442,121 @@ internal class UpdateService
         string path = UpdatePathGuard.GetPathInside(targetPath, releaseFile.Path, "file path");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using var fs = File.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+        bool redownloaded = false;
+        long redownloadedBytes = 0;
         if (fs.Length != releaseFile.Size)
         {
+            // Decompressing or patching did not produce the file (for example the old file a patch needs was missing
+            // or changed), so the whole file is downloaded again. Count it in the progress, otherwise the progress bar
+            // sits still (often at 100 %) while a possibly large file is downloading.
             string url = releaseManifest.UrlPrefix + releaseFile.Id;
             if (!string.IsNullOrWhiteSpace(proxyUrl))
             {
                 url = $"{proxyUrl.TrimEnd('/')}/{url.TrimStart('/')}";
             }
-            using var hs = await _httpClient.GetStreamAsync(url, cancellationToken);
-            fs.SetLength(0);
-            using var zstdStream = new ZstdSharp.DecompressionStream(hs);
-            await zstdStream.CopyToAsync(fs, cancellationToken);
-            fs.Position = 0;
+            redownloaded = true;
+            Interlocked.Add(ref progress_TotalBytes, releaseFile.CompressedSize);
+            Interlocked.Increment(ref progress_TotalFileCount);
+            if (Interlocked.Increment(ref activeRedownloads) == 1)
+            {
+                State = UpdateState.Downloading;
+            }
+            try
+            {
+                using var hs = await _httpClient.GetStreamAsync(url, cancellationToken);
+                using var countingStream = new ReadProgressStream(hs, read =>
+                {
+                    redownloadedBytes += read;
+                    Interlocked.Add(ref progress_DownloadBytes, read);
+                });
+                fs.SetLength(0);
+                using var zstdStream = new ZstdSharp.DecompressionStream(countingStream);
+                await zstdStream.CopyToAsync(fs, cancellationToken);
+                fs.Position = 0;
+                Interlocked.Increment(ref progress_DownloadFileCount);
+            }
+            catch
+            {
+                RollBackRedownloadProgress(releaseFile, redownloadedBytes, fileCounted: false);
+                throw;
+            }
+            finally
+            {
+                if (Interlocked.Decrement(ref activeRedownloads) == 0)
+                {
+                    State = UpdateState.Pending;
+                }
+            }
         }
         var sha256 = await SHA256.HashDataAsync(fs, cancellationToken);
         if (!string.Equals(Convert.ToHexStringLower(sha256), releaseFile.Hash, StringComparison.OrdinalIgnoreCase))
         {
             fs.Dispose();
             File.Delete(path);
+            if (redownloaded)
+            {
+                // The retry downloads it again and counts it again.
+                RollBackRedownloadProgress(releaseFile, redownloadedBytes, fileCounted: true);
+            }
             throw new Exception($"Checksum failed: {path}");
         }
+    }
+
+
+    private void RollBackRedownloadProgress(ReleaseFile releaseFile, long downloadedBytes, bool fileCounted)
+    {
+        Interlocked.Add(ref progress_DownloadBytes, -downloadedBytes);
+        Interlocked.Add(ref progress_TotalBytes, -releaseFile.CompressedSize);
+        Interlocked.Decrement(ref progress_TotalFileCount);
+        if (fileCounted)
+        {
+            Interlocked.Decrement(ref progress_DownloadFileCount);
+        }
+    }
+
+
+    /// <summary>
+    /// Read-only pass-through stream that reports how many bytes were read from the inner stream.
+    /// </summary>
+    private sealed class ReadProgressStream(Stream inner, Action<int> onRead) : Stream
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int read = inner.Read(buffer, offset, count);
+            onRead(read);
+            return read;
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            int read = inner.Read(buffer);
+            onRead(read);
+            return read;
+        }
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            int read = await inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken);
+            onRead(read);
+            return read;
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int read = await inner.ReadAsync(buffer, cancellationToken);
+            onRead(read);
+            return read;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
 
