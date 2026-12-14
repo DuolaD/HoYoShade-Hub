@@ -72,7 +72,12 @@ internal class SetupService
             {
                 return setupPath;
             }
-            File.Delete(setupPath);
+            if (new FileInfo(setupPath).Length >= size)
+            {
+                // Complete (or oversized) but wrong: start over.
+                File.Delete(setupPath);
+            }
+            // Otherwise it is a partial download from an earlier attempt; DownloadFileAsync resumes it with a Range request.
         }
 
         SetupTotalBytes = detail.Setup.Size;
@@ -112,18 +117,22 @@ internal class SetupService
                         return setupPath;
                     }
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
                     throw;
                 }
                 catch (Exception ex)
                 {
+                    // Includes HttpClient timeouts (TaskCanceledException without our token cancelled): try the next proxy.
                     lastFallbackException = ex;
                     _logger.LogWarning(ex, "Failed to download setup from server {ServerIndex} (proxy: {ProxyUrl}), switching to next available option.", currentServerIndex, proxy ?? "Direct");
-                    if (File.Exists(setupPath))
+                    if (ex is InvalidDataException && File.Exists(setupPath))
                     {
+                        // Checksum mismatch: the data is bad, start the next proxy from scratch.
                         try { File.Delete(setupPath); } catch { }
                     }
+                    // On a network error the downloaded part is kept, and the next proxy resumes it (same file behind every proxy;
+                    // the SHA256 check at the end still catches a bad mix).
                 }
             }
         }
@@ -183,7 +192,7 @@ internal class SetupService
         }
         if (!success)
         {
-            throw new Exception("Setup file checksum mismatched.");
+            throw new InvalidDataException("Setup file checksum mismatched.");
         }
     }
 
