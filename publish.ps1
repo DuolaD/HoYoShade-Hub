@@ -123,8 +123,10 @@ foreach ($tag in $targetDiffTags) {
 
 
 # 10. Generate release info for portable and setup, then combine them
-$portableDiffArgs = if ($portableDiffTags.Count -gt 0) { @("-d", ($portableDiffTags -join " ")) } else { @() }
-$setupDiffArgs = if ($setupDiffTags.Count -gt 0) { @("-d", ($setupDiffTags -join " ")) } else { @() }
+# Pass each diff version as its own argument (-d v1 v2 v3). Joining them into one string ("v1 v2 v3")
+# made BuildTool write a single diffs key that no client version ever matches, so diff updates were never used.
+$portableDiffArgs = if ($portableDiffTags.Count -gt 0) { @("-d") + $portableDiffTags } else { @() }
+$setupDiffArgs = if ($setupDiffTags.Count -gt 0) { @("-d") + $setupDiffTags } else { @() }
 
 Write-Host "Creating portable release info..." -ForegroundColor Green;
 dotnet run --project 'src/BuildTool' -c Release -p:Platform=x64 -- release create "build/release_info_$($Version)_$($Architecture)_portable.json" -v $Version -a $Architecture -t portable -p $portablePackagePath @portableDiffArgs;

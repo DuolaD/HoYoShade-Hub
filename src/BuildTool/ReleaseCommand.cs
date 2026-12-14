@@ -129,7 +129,9 @@ public class ReleaseCommand
                 var diff = new ReleaseInfoDiff
                 {
                     DiffVersion = diffVersion,
-                    ManifestUrl = $"https://cdn.cf.storage.hub.hoyosha.de/release/manifest/{manifestName}_diff_{diffVersion}.json",
+                    // DiffCommand saves the diff manifest under an all-lowercase name, so the URL must be lowercase too.
+                    // The key (DiffVersion) keeps the original case: clients look it up by their own version string.
+                    ManifestUrl = $"https://cdn.cf.storage.hub.hoyosha.de/release/manifest/{manifestName}_diff_{diffVersion}.json".ToLower(),
                 };
                 detail.Diffs.Add(diffVersion, diff);
             }
