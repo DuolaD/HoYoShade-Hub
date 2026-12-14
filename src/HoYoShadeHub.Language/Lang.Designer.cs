@@ -1099,6 +1099,15 @@ namespace HoYoShadeHub.Language {
         }
         
         /// <summary>
+        ///   查找类似 Unavailable 的本地化字符串。
+        /// </summary>
+        public static string FileSettingPage_ServerUnavailable {
+            get {
+                return ResourceManager.GetString("FileSettingPage_ServerUnavailable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 Timeout 的本地化字符串。
         /// </summary>
         public static string FileSettingPage_ServerLatencyTimeout {

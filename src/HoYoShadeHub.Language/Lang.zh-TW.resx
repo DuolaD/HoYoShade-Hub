@@ -121,6 +121,9 @@
   <data name="FileSettingPage_ServerLatencyTimeout" xml:space="preserve">
         <value>逾時</value>
     </data>
+  <data name="FileSettingPage_ServerUnavailable" xml:space="preserve">
+        <value>無法使用</value>
+    </data>
   <data name="SettingPage_AutoCheckUpdates" xml:space="preserve">
     <value>自動檢查更新</value>
   </data>

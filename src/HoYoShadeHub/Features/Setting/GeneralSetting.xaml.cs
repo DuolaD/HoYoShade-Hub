@@ -295,7 +295,8 @@ public sealed partial class GeneralSetting : PageBase
 
         var tasks = DohProviders.Select(async provider =>
         {
-            long latency = await DohService.TcpPingAsync((DohProvider)provider.ServerIndex);
+            var result = await DohService.MeasureDohLatencyAsync((DohProvider)provider.ServerIndex);
+            long latency = result.Milliseconds;
             if (latency >= 0)
             {
                 provider.LatencyText = $"{latency}ms";
@@ -310,7 +311,7 @@ public sealed partial class GeneralSetting : PageBase
             }
             else
             {
-                provider.LatencyText = Lang.FileSettingPage_ServerLatencyTimeout;
+                provider.LatencyText = result.Status == DohLatencyStatus.Timeout ? Lang.FileSettingPage_ServerLatencyTimeout : Lang.FileSettingPage_ServerUnavailable;
                 provider.LatencyColor = new SolidColorBrush(Microsoft.UI.Colors.Red);
             }
         });

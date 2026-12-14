@@ -21,6 +21,20 @@ public enum DohProvider
     Tencent = 7,
 }
 
+public enum DohLatencyStatus
+{
+    Ok,
+
+    /// <summary>No answer in time.</summary>
+    Timeout,
+
+    /// <summary>Reachable, but not a working DoH server (TLS failure, HTTP error, invalid answer, ...).</summary>
+    Failed,
+}
+
+/// <summary>Result of <see cref="DohService.MeasureDohLatencyAsync(DohProvider, CancellationToken)"/>; Milliseconds is -1 unless Status is Ok.</summary>
+public readonly record struct DohLatencyResult(DohLatencyStatus Status, long Milliseconds);
+
 public static class DohService
 {
     private sealed class DnsCacheItem
@@ -248,40 +262,122 @@ public static class DohService
 
 
 
-    public static async Task<long> TcpPingAsync(DohProvider provider, CancellationToken cancellationToken = default)
+    // Name looked up by the DoH latency test. Any stable, unfiltered name works; filtering providers
+    // (CleanBrowsing, AdGuard, ...) answer it normally.
+    private const string DohLatencyProbeHost = "example.com";
+
+    private static readonly TimeSpan DohLatencyTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Measures a DoH provider the way it is really used: resolves the DoH server through the bootstrap DNS,
+    /// then sends real DoH queries (TLS, HTTP, a valid DNS answer) over one fresh connection.
+    /// Returns the faster of the two queries made after the first one (the first one includes the TLS handshake;
+    /// DoH connections are reused in normal use). Any failure after the TCP connect (TLS, an HTTP error such as
+    /// Quad9's 505 on HTTP/1.1, an invalid answer) is reported as <see cref="DohLatencyStatus.Failed"/>, so a
+    /// provider that only accepts TCP no longer looks healthy.
+    /// <para>
+    /// Uses its own short-lived HttpClient, so testing a provider never touches the shared DoH connection,
+    /// the DoH server address cache or the DNS cache.
+    /// </para>
+    /// </summary>
+    public static async Task<DohLatencyResult> MeasureDohLatencyAsync(DohProvider provider, CancellationToken cancellationToken = default)
     {
+        var endpoint = GetProviderEndpoint(provider);
+        IPAddress[] addresses;
         try
         {
-            var endpoint = GetProviderEndpoint(provider);
-            var addresses = await ResolveByBootstrapDnsAsync(endpoint.DohHost, endpoint.BootstrapDnsServers, cancellationToken);
-            addresses = OrderAddressesByPreference(addresses);
-            if (addresses.Length == 0)
-            {
-                return -1;
-            }
-
-            var stopwatch = Stopwatch.StartNew();
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
-
-            if ((await TryConnectAsync(addresses, 443, timeoutCts.Token)).Stream is Stream stream)
-            {
-                stopwatch.Stop();
-                // Only the handshake is measured; close the probe connection right away.
-                await stream.DisposeAsync();
-                return stopwatch.ElapsedMilliseconds;
-            }
+            addresses = await ResolveByBootstrapDnsAsync(endpoint.DohHost, endpoint.BootstrapDnsServers, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Only the caller's cancellation propagates; the internal 10 s timeout and bootstrap timeouts mean -1.
             throw;
+        }
+        catch (OperationCanceledException)
+        {
+            return new(DohLatencyStatus.Timeout, -1);
         }
         catch
         {
+            return new(DohLatencyStatus.Failed, -1);
         }
 
-        return -1;
+        if (addresses.Length == 0)
+        {
+            return new(DohLatencyStatus.Failed, -1);
+        }
+
+        return await MeasureDohLatencyAsync(endpoint.DohEndpoint, OrderAddressesByPreference(addresses), DohLatencyTimeout, cancellationToken);
+    }
+
+
+    /// <summary>
+    /// Sends three DoH queries to <paramref name="dohEndpoint"/> over one connection to <paramref name="addresses"/>.
+    /// Separate from the provider overload so it can be pointed at any endpoint (tests use local fake servers).
+    /// </summary>
+    internal static async Task<DohLatencyResult> MeasureDohLatencyAsync(string dohEndpoint, IPAddress[] addresses, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(timeout);
+
+        using var handler = new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            AllowAutoRedirect = false,
+            ConnectCallback = async (context, ct) =>
+            {
+                var (stream, error) = await TryConnectAsync(addresses, context.DnsEndPoint.Port, ct);
+                if (stream is null)
+                {
+                    ThrowConnectFailure(error);
+                }
+                return stream!;
+            },
+        };
+        using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+
+        try
+        {
+            long best = long.MaxValue;
+            for (int i = 0; i < 3; i++)
+            {
+                var stopwatch = Stopwatch.StartNew();
+                await SendDohLatencyQueryAsync(client, dohEndpoint, timeoutCts.Token);
+                stopwatch.Stop();
+                if (i > 0)
+                {
+                    best = Math.Min(best, stopwatch.ElapsedMilliseconds);
+                }
+            }
+            return new(DohLatencyStatus.Ok, best);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Only the caller's cancellation propagates.
+            throw;
+        }
+        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
+        {
+            return new(DohLatencyStatus.Timeout, -1);
+        }
+        catch
+        {
+            return new(DohLatencyStatus.Failed, -1);
+        }
+    }
+
+
+    private static async Task SendDohLatencyQueryAsync(HttpClient client, string dohEndpoint, CancellationToken cancellationToken)
+    {
+        byte[] queryMessage = BuildDnsQueryMessage(DohLatencyProbeHost, 1);
+        string dnsParam = Convert.ToBase64String(queryMessage).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        using var request = CreateDohRequest($"{dohEndpoint}?dns={dnsParam}");
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        byte[] responseMessage = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        if (ParseDnsResponse(responseMessage, 1, queryMessage).Addresses.Length == 0)
+        {
+            throw new InvalidDataException("The DoH server did not return a valid answer.");
+        }
     }
 
 

@@ -1292,7 +1292,8 @@ public sealed partial class DiagnosticToolWindow : WindowEx
             {
                 try
                 {
-                    long latency = await DohService.TcpPingAsync((DohProvider)provider.ServerIndex);
+                    var result = await DohService.MeasureDohLatencyAsync((DohProvider)provider.ServerIndex);
+                    long latency = result.Milliseconds;
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         if (latency >= 0)
@@ -1309,14 +1310,14 @@ public sealed partial class DiagnosticToolWindow : WindowEx
                         }
                         else
                         {
-                            provider.LatencyText = Lang.FileSettingPage_ServerLatencyTimeout;
+                            provider.LatencyText = result.Status == DohLatencyStatus.Timeout ? Lang.FileSettingPage_ServerLatencyTimeout : Lang.FileSettingPage_ServerUnavailable;
                             provider.LatencyColor = new SolidColorBrush(Microsoft.UI.Colors.Red);
                         }
                     });
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Failed to ping DoH provider {Index}", provider.ServerIndex);
+                    _logger.LogWarning(ex, "Failed to test DoH provider {Index}", provider.ServerIndex);
                 }
             });
 
