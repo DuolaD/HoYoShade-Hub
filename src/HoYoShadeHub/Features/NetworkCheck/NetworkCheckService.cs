@@ -9,6 +9,7 @@ using HoYoShadeHub.Helpers;
 using Serilog;
 using System;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace HoYoShadeHub.Features.NetworkCheck;
@@ -33,6 +34,8 @@ internal static class NetworkCheckService
 
     private static Task<NetworkInterferenceResult>? _checkTask;
 
+    private static CancellationTokenSource _cancellation = new();
+
 
     /// <summary>Starts the check in the background, the first time the main window opens. Never throws.</summary>
     public static async void Start(MainWindow window)
@@ -44,7 +47,7 @@ internal static class NetworkCheckService
 
         // No data folder yet: the setup pages ask for the result.
         bool isFirstSetup = string.IsNullOrWhiteSpace(AppConfig.UserDataFolder);
-        _checkTask = CheckAsync();
+        _checkTask = CheckAsync(_cancellation.Token);
         if (isFirstSetup)
         {
             return;
@@ -73,12 +76,33 @@ internal static class NetworkCheckService
     }
 
 
-    private static async Task<NetworkInterferenceResult> CheckAsync()
+    /// <summary>Stops a running check, when the user turns it off. Requests already sent cannot be taken back.</summary>
+    public static void Cancel()
+    {
+        _cancellation.Cancel();
+    }
+
+
+    /// <summary>
+    /// Starts the check again after <see cref="Cancel"/>. For the welcome page, where the next page needs the result;
+    /// elsewhere the check runs again at the next start.
+    /// </summary>
+    public static void RestartIfCancelled()
+    {
+        if (_cancellation.IsCancellationRequested)
+        {
+            _cancellation = new();
+            _checkTask = CheckAsync(_cancellation.Token);
+        }
+    }
+
+
+    private static async Task<NetworkInterferenceResult> CheckAsync(CancellationToken cancellationToken)
     {
         try
         {
             // Let the window show up first.
-            await Task.Delay(StartDelay);
+            await Task.Delay(StartDelay, cancellationToken);
             if (!ShouldRun())
             {
                 return NetworkInterferenceResult.None;
@@ -88,7 +112,12 @@ internal static class NetworkCheckService
             _ = AppConfig.GetService<RpcService>();
             NetworkInterferenceDetector.Log += WriteLog;
             DohProvider? preferred = AppConfig.DohAutoSelect ? null : AppConfig.DohProvider;
-            return await Task.Run(() => NetworkInterferenceDetector.DetectAsync(preferred));
+            return await Task.Run(() => NetworkInterferenceDetector.DetectAsync(preferred, cancellationToken), cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            Log.Information("Network check: turned off by the user, stopped.");
+            return NetworkInterferenceResult.None;
         }
         catch (Exception ex)
         {
@@ -105,6 +134,7 @@ internal static class NetworkCheckService
     private static bool ShouldRun()
     {
         return !App.IsExiting
+            && AppConfig.NetworkCheckEnabled
             && !AppConfig.EnableDoh
             && DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= AppConfig.NetworkCheckPausedUntil;
     }

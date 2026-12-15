@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using HoYoShadeHub.Core.Networking;
+using HoYoShadeHub.Features.NetworkCheck;
 using HoYoShadeHub.Features.ViewHost;
 using HoYoShadeHub.Language;
 using HoYoShadeHub.Models;
@@ -30,9 +31,11 @@ public sealed partial class NetworkSettingDialog : ContentDialog
     public bool InitialDohAutoSelect { get; set; }
     public bool InitialEnableDoh { get; set; }
     public bool InitialEnableEch { get; set; }
+    public bool InitialNetworkCheckEnabled { get; set; } = true;
 
     public bool ConfirmedEnableDoh { get; private set; }
     public bool ConfirmedEnableEch { get; private set; }
+    public bool ConfirmedNetworkCheckEnabled { get; private set; }
     /// <summary>The provider picked in the list; when <see cref="ConfirmedDohAutoSelect"/>, the one picked before (kept for when Auto is turned off).</summary>
     public DohProvider ConfirmedDohProvider { get; private set; }
     public bool ConfirmedDohAutoSelect { get; private set; }
@@ -94,6 +97,7 @@ public sealed partial class NetworkSettingDialog : ContentDialog
         _enableEch = _originalEchEnabled;
         OnPropertyChanged(nameof(EnableDoh));
         OnPropertyChanged(nameof(EnableEch));
+        NetworkCheckEnabled = IsWelcomeMode ? InitialNetworkCheckEnabled : AppConfig.NetworkCheckEnabled;
 
         // The global DohService is not touched while the dialog is open: the dialog's own checks use
         // CreatePreviewHttpHandler() (handler overrides), so requests elsewhere in the app keep the saved settings.
@@ -164,6 +168,8 @@ public sealed partial class NetworkSettingDialog : ContentDialog
         }
     }
 
+    public bool NetworkCheckEnabled { get; set => SetProperty(ref field, value); } = true;
+
     public ObservableCollection<DownloadServerItem> DohProviders { get; }
 
     private DownloadServerItem? _selectedDohProvider;
@@ -208,6 +214,7 @@ public sealed partial class NetworkSettingDialog : ContentDialog
     {
         ConfirmedEnableDoh = EnableDoh;
         ConfirmedEnableEch = EnableEch;
+        ConfirmedNetworkCheckEnabled = NetworkCheckEnabled;
         ConfirmedDohAutoSelect = DohAutoProviderItem.IsAuto(SelectedDohProvider);
         ConfirmedDohProvider = SelectedDohProvider is null
             ? DohProvider.Cloudflare
@@ -225,6 +232,10 @@ public sealed partial class NetworkSettingDialog : ContentDialog
             DohService.Provider = ConfirmedDohProvider;
         }
         DohService.Enabled = ConfirmedEnableDoh;
+        if (!ConfirmedNetworkCheckEnabled)
+        {
+            NetworkCheckService.Cancel();
+        }
 
         if (!IsWelcomeMode)
         {
@@ -232,6 +243,8 @@ public sealed partial class NetworkSettingDialog : ContentDialog
             AppConfig.DohProvider = ConfirmedDohProvider;
             AppConfig.DohAutoSelect = ConfirmedDohAutoSelect;
             AppConfig.EnableEch = ConfirmedEnableEch;
+            // After DoH: turning DoH off pauses the check, turning the check on ends the pause.
+            AppConfig.NetworkCheckEnabled = ConfirmedNetworkCheckEnabled;
             AppConfig.SaveConfiguration();
         }
 

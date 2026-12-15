@@ -2503,4 +2503,10 @@ Log directory: {0}</value>
   <data name="NetworkCheck_SetupDeclineDescription" xml:space="preserve">
     <value>Downloads and updates may fail.</value>
   </data>
+  <data name="NetworkCheck_SwitchText" xml:space="preserve">
+    <value>Detect network problems automatically</value>
+  </data>
+  <data name="NetworkCheck_SwitchDescription" xml:space="preserve">
+    <value>Checks at startup whether GitHub can be reached normally, and turns on or suggests DoH and ECH if there is a problem. Does not run while DoH is on. After you turn DoH off or decline, it pauses for 30 days; switching this off and on again ends the pause. When off, the app no longer contacts GitHub, Cloudflare and DNS providers for this check.</value>
+  </data>
 </root>

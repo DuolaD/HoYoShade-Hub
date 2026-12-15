@@ -2519,4 +2519,10 @@
   <data name="NetworkCheck_SetupDeclineDescription" xml:space="preserve">
     <value>下載和更新可能會失敗。</value>
   </data>
+  <data name="NetworkCheck_SwitchText" xml:space="preserve">
+    <value>自動偵測網路異常</value>
+  </data>
+  <data name="NetworkCheck_SwitchDescription" xml:space="preserve">
+    <value>啟動時檢查能否正常連線至 GitHub，發現異常時自動啟用或建議啟用 DoH 與 ECH。已啟用 DoH 時不會偵測。你關閉 DoH 或拒絕啟用後，偵測會暫停 30 天，將此開關關閉再開啟即可提前恢復。關閉後，程式不再為此項偵測連線至 GitHub、Cloudflare 和 DNS 供應商。</value>
+  </data>
 </root>

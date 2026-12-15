@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using HoYoShadeHub.Core.Networking;
+using HoYoShadeHub.Features.NetworkCheck;
 using HoYoShadeHub.Features.ViewHost;
 using HoYoShadeHub.Frameworks;
 using HoYoShadeHub.Language;
@@ -147,6 +148,28 @@ public sealed partial class GeneralSetting : PageBase
             AppConfig.EnableEch = value;
             OnPropertyChanged();
             WeakReferenceMessenger.Default.Send(new EchSettingChangedMessage());
+        }
+    }
+
+
+
+
+    public bool NetworkCheckEnabled
+    {
+        get => AppConfig.NetworkCheckEnabled;
+        set
+        {
+            if (AppConfig.NetworkCheckEnabled == value)
+            {
+                return;
+            }
+
+            AppConfig.NetworkCheckEnabled = value;
+            if (!value)
+            {
+                NetworkCheckService.Cancel();
+            }
+            OnPropertyChanged();
         }
     }
 

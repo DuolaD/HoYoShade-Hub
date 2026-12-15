@@ -7149,5 +7149,15 @@ namespace HoYoShadeHub.Language {
                 return ResourceManager.GetString("NetworkCheck_SetupDeclineDescription", resourceCulture);
             }
         }
+        public static string NetworkCheck_SwitchText {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SwitchText", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_SwitchDescription {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SwitchDescription", resourceCulture);
+            }
+        }
     }
 }

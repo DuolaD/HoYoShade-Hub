@@ -238,6 +238,19 @@ public static class DohAutoSelector
     }
 
 
+    /// <summary>Stops a measurement started by <see cref="RefreshAsync"/> while Auto is not in use.</summary>
+    internal static void CancelRefreshWhileInactive()
+    {
+        lock (_lock)
+        {
+            if (!_active)
+            {
+                _refreshCts?.Cancel();
+            }
+        }
+    }
+
+
     private static async Task RunRefreshLoopAsync(CancellationToken cancellationToken)
     {
         // Leave the caller's thread (UI or app startup) before doing anything.

@@ -547,6 +547,28 @@ public static class AppConfig
     }
 
 
+    /// <summary>The network check at startup (see NetworkCheckService). Off: it never runs and contacts nothing.</summary>
+    public static bool NetworkCheckEnabled
+    {
+        get => GetValue(true);
+        set
+        {
+            if (NetworkCheckEnabled == value)
+            {
+                return;
+            }
+
+            SetValue(value);
+            if (value)
+            {
+                // Turned on again on purpose: earlier refusals must not make it look as if the switch did nothing.
+                NetworkCheckPausedUntil = 0;
+                NetworkCheckSuggested = false;
+            }
+        }
+    }
+
+
     /// <summary>Unix seconds until which the network check stays off, because the user turned its offer down.</summary>
     public static long NetworkCheckPausedUntil
     {

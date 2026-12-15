@@ -133,7 +133,11 @@ public static class NetworkInterferenceDetector
             return NetworkInterferenceResult.None;
         }
 
-        await DohAutoSelector.RefreshAsync().WaitAsync(cancellationToken);
+        var refresh = DohAutoSelector.RefreshAsync();
+        using (cancellationToken.Register(DohAutoSelector.CancelRefreshWhileInactive))
+        {
+            await refresh.WaitAsync(cancellationToken);
+        }
         var results = DohAutoSelector.LastResults;
         IReadOnlyList<DohProvider> ranking = results is null ? [] : DohAutoSelector.Rank(results, requireEch: true, out _);
 

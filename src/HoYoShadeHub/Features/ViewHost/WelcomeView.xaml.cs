@@ -36,6 +36,7 @@ public sealed partial class WelcomeView : UserControl
     private bool _welcomeDohAutoSelect;
     private bool _welcomeNetworkSettingsConfirmed;
     private bool _welcomeEnableEch;
+    private bool _welcomeNetworkCheckEnabled = true;
 
 
     public WelcomeView()
@@ -487,11 +488,7 @@ public sealed partial class WelcomeView : UserControl
                 }
                 AppConfig.DohAutoSelect = _welcomeDohAutoSelect;
                 AppConfig.EnableEch = _welcomeEnableEch;
-                if (!_welcomeEnableDoh)
-                {
-                    // Left off on purpose.
-                    AppConfig.PauseNetworkCheck();
-                }
+                AppConfig.NetworkCheckEnabled = _welcomeNetworkCheckEnabled;
             }
             // Not confirmed here: the values on this page are only defaults, keep the ones saved in the folder.
             AppConfig.ApplyNetworkSettings();
@@ -528,7 +525,8 @@ public sealed partial class WelcomeView : UserControl
                 InitialEnableDoh = _welcomeEnableDoh,
                 InitialDohProvider = _welcomeDohProvider,
                 InitialDohAutoSelect = _welcomeDohAutoSelect,
-                InitialEnableEch = _welcomeEnableEch
+                InitialEnableEch = _welcomeEnableEch,
+                InitialNetworkCheckEnabled = _welcomeNetworkCheckEnabled
             };
             var result = await dialog.ShowAsync();
 
@@ -538,6 +536,11 @@ public sealed partial class WelcomeView : UserControl
                 _welcomeDohProvider = dialog.ConfirmedDohProvider;
                 _welcomeDohAutoSelect = dialog.ConfirmedDohAutoSelect;
                 _welcomeEnableEch = dialog.ConfirmedEnableEch;
+                _welcomeNetworkCheckEnabled = dialog.ConfirmedNetworkCheckEnabled;
+                if (_welcomeNetworkCheckEnabled)
+                {
+                    NetworkCheckService.RestartIfCancelled();
+                }
                 _welcomeNetworkSettingsConfirmed = true;
 
                 TestSpeedCommand.Execute(null);

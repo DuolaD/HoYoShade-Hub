@@ -167,6 +167,15 @@
                            TextWrapping="Wrap"
                            Visibility="{x:Bind EnableDoh, Converter={StaticResource BoolToVisibilityReversedConverter}}" />
 
+                <ToggleSwitch Margin="0,8,0,0"
+                              IsOn="{x:Bind NetworkCheckEnabled, Mode=TwoWay}"
+                              OffContent="{x:Bind lang:Lang.NetworkCheck_SwitchText}"
+                              OnContent="{x:Bind lang:Lang.NetworkCheck_SwitchText}" />
+
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="{x:Bind lang:Lang.NetworkCheck_SwitchDescription}"
+                           TextWrapping="Wrap" />
+
                 <TextBlock Margin="0,8,0,0"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Text="{x:Bind NetworkDescriptionText, Mode=OneWay}"
