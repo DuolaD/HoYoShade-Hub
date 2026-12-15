@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using HoYoShadeHub.Core.Networking;
+using HoYoShadeHub.Features.ViewHost;
 using HoYoShadeHub.Language;
 using HoYoShadeHub.Models;
 using System;
@@ -78,6 +79,11 @@ public sealed partial class NetworkSettingDialog : ContentDialog
         {
             OnPropertyChanged(nameof(LocationText));
         });
+        WeakReferenceMessenger.Default.Register<MainWindowClosedMessage>(this, (_, _) =>
+        {
+            StopNetworkTests();
+            Bindings.StopTracking();
+        });
 
         _originalDohEnabled = IsWelcomeMode ? InitialEnableDoh : AppConfig.EnableDoh;
         _originalDohProvider = IsWelcomeMode ? InitialDohProvider : AppConfig.DohProvider;
@@ -103,11 +109,17 @@ public sealed partial class NetworkSettingDialog : ContentDialog
 
     private void NetworkSettingDialog_Unloaded(object sender, RoutedEventArgs e)
     {
+        StopNetworkTests();
+        WeakReferenceMessenger.Default.UnregisterAll(this);
+    }
+
+    private void StopNetworkTests()
+    {
         DohAutoSelector.StateChanged -= DohAutoSelector_StateChanged;
         _networkStatusCancellationTokenSource?.Cancel();
         _networkStatusCancellationTokenSource?.Dispose();
         _networkStatusCancellationTokenSource = null;
-        WeakReferenceMessenger.Default.UnregisterAll(this);
+        _dohLatencyCancellationTokenSource?.Cancel();
     }
 
     private bool _enableDoh;
@@ -325,6 +337,10 @@ public sealed partial class NetworkSettingDialog : ContentDialog
 
     private void UpdateDohAutoItem()
     {
+        if (App.IsExiting)
+        {
+            return;
+        }
         if (DohProviders.FirstOrDefault(DohAutoProviderItem.IsAuto) is { } autoItem)
         {
             DohAutoProviderItem.Update(autoItem, DohProviders);
@@ -337,8 +353,13 @@ public sealed partial class NetworkSettingDialog : ContentDialog
         DispatcherQueue?.TryEnqueue(UpdateDohAutoItem);
     }
 
+    private CancellationTokenSource? _dohLatencyCancellationTokenSource;
+
     private async Task UpdateDohLatenciesAsync()
     {
+        _dohLatencyCancellationTokenSource?.Cancel();
+        _dohLatencyCancellationTokenSource = new CancellationTokenSource();
+        var cancellationToken = _dohLatencyCancellationTokenSource.Token;
         try
         {
             var providers = DohProviders.Where(x => !DohAutoProviderItem.IsAuto(x)).ToList();
@@ -352,7 +373,8 @@ public sealed partial class NetworkSettingDialog : ContentDialog
             {
                 try
                 {
-                    var result = await DohService.MeasureDohLatencyAsync((DohProvider)provider.ServerIndex);
+                    var result = await DohService.MeasureDohLatencyAsync((DohProvider)provider.ServerIndex, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
                     long latency = result.Milliseconds;
                     if (latency >= 0)
                     {
@@ -375,6 +397,9 @@ public sealed partial class NetworkSettingDialog : ContentDialog
                     {
                         UpdateDohAutoItem();
                     }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
                 }
                 catch (Exception ex)
                 {
@@ -424,6 +449,10 @@ public sealed partial class NetworkSettingDialog : ContentDialog
             {
                 NetworkSpeed = $"{speed / 1024:0.00}MB/s";
             }
+        }
+        catch (OperationCanceledException) when (cancellationTokenSource.IsCancellationRequested)
+        {
+            // Replaced by a newer test, or the dialog closed.
         }
         catch (Exception ex)
         {

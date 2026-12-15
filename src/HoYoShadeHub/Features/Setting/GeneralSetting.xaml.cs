@@ -65,6 +65,11 @@ public sealed partial class GeneralSetting : PageBase
         {
             OnPropertyChanged(nameof(LocationText));
         });
+        WeakReferenceMessenger.Default.Register<MainWindowClosedMessage>(this, (_, _) =>
+        {
+            StopNetworkTests();
+            Bindings.StopTracking();
+        });
         InitializeLanguageSelector();
         InitializeCloseWindowOption();
         InitializeDohProviders();
@@ -77,11 +82,18 @@ public sealed partial class GeneralSetting : PageBase
 
     protected override void OnUnloaded()
     {
+        StopNetworkTests();
+        WeakReferenceMessenger.Default.UnregisterAll(this);
+    }
+
+
+    private void StopNetworkTests()
+    {
         DohAutoSelector.StateChanged -= DohAutoSelector_StateChanged;
         _networkStatusCancellationTokenSource?.Cancel();
         _networkStatusCancellationTokenSource?.Dispose();
         _networkStatusCancellationTokenSource = null;
-        WeakReferenceMessenger.Default.UnregisterAll(this);
+        _dohLatencyCancellationTokenSource?.Cancel();
     }
 
 
@@ -271,6 +283,10 @@ public sealed partial class GeneralSetting : PageBase
 
     private void UpdateDohAutoItem()
     {
+        if (App.IsExiting)
+        {
+            return;
+        }
         if (DohProviders.FirstOrDefault(DohAutoProviderItem.IsAuto) is { } autoItem)
         {
             DohAutoProviderItem.Update(autoItem, DohProviders);
@@ -302,8 +318,14 @@ public sealed partial class GeneralSetting : PageBase
     }
 
 
+    private CancellationTokenSource? _dohLatencyCancellationTokenSource;
+
+
     private async Task UpdateDohLatenciesAsync()
     {
+        _dohLatencyCancellationTokenSource?.Cancel();
+        _dohLatencyCancellationTokenSource = new CancellationTokenSource();
+        var cancellationToken = _dohLatencyCancellationTokenSource.Token;
         var providers = DohProviders.Where(x => !DohAutoProviderItem.IsAuto(x)).ToList();
         foreach (var provider in providers)
         {
@@ -313,7 +335,8 @@ public sealed partial class GeneralSetting : PageBase
 
         var tasks = providers.Select(async provider =>
         {
-            var result = await DohService.MeasureDohLatencyAsync((DohProvider)provider.ServerIndex);
+            var result = await DohService.MeasureDohLatencyAsync((DohProvider)provider.ServerIndex, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             long latency = result.Milliseconds;
             if (latency >= 0)
             {
@@ -337,7 +360,13 @@ public sealed partial class GeneralSetting : PageBase
                 UpdateDohAutoItem();
             }
         });
-        await Task.WhenAll(tasks);
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
     }
 
 

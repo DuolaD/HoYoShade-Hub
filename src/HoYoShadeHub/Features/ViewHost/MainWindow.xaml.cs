@@ -561,6 +561,8 @@ public sealed partial class MainWindow : WindowEx
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        App.IsExiting = true;
+        WeakReferenceMessenger.Default.Send(new MainWindowClosedMessage());
         try
         {
             if (WindowHandle != IntPtr.Zero)

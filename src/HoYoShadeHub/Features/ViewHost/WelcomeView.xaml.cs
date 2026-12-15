@@ -42,6 +42,7 @@ public sealed partial class WelcomeView : UserControl
         this.InitializeComponent();
         this.Unloaded += (s, e) =>
         {
+            TestSpeedCommand.Cancel();
             WeakReferenceMessenger.Default.UnregisterAll(this);
         };
     }
@@ -140,6 +141,12 @@ public sealed partial class WelcomeView : UserControl
     {
         WeakReferenceMessenger.Default.UnregisterAll(this);
         WeakReferenceMessenger.Default.Register<LanguageChangedMessage>(this, (r, m) => OnLanguageChanged());
+        WeakReferenceMessenger.Default.Register<MainWindowClosedMessage>(this, (_, _) =>
+        {
+            // Bindings first: cancelling changes TestSpeedCommand.IsRunning, which the page is bound to.
+            Bindings.StopTracking();
+            TestSpeedCommand.Cancel();
+        });
 
         InitializeLanguageSelector();
         IsWin11 = Environment.OSVersion.Version >= new Version(10, 0, 22000);
@@ -147,6 +154,11 @@ public sealed partial class WelcomeView : UserControl
         await CheckWritePermissionAsync();
         CheckWebView2Support();
         await CheckWebpDecoderSupportAsync();
+
+        if (App.IsExiting)
+        {
+            return;
+        }
 
         _welcomeEnableDoh = AppConfig.EnableDoh;
         _welcomeDohProvider = AppConfig.DohProvider;
@@ -351,7 +363,7 @@ public sealed partial class WelcomeView : UserControl
 
 
     [RelayCommand]
-    private async Task TestSpeedAsync()
+    private async Task TestSpeedAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -359,7 +371,8 @@ public sealed partial class WelcomeView : UserControl
             const string url = "https://speed.cloudflare.com/__down?bytes=102400";
             NetworkDelay = null;
             NetworkSpeed = null;
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(10));
             using HttpClient httpClient = new HttpClient(DohService.CreateSocketsHttpHandler())
             {
                 DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
@@ -382,6 +395,10 @@ public sealed partial class WelcomeView : UserControl
             {
                 NetworkSpeed = $"{speed / 1024:0.00}MB/s";
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The page is closed.
         }
         catch (Exception ex)
         {

@@ -108,6 +108,10 @@ public partial class App : Application
 
 
 
+    /// <summary>True once the main window is closed: the UI is gone and must not be updated any more.</summary>
+    public static bool IsExiting { get; set; }
+
+
     private AppInstance instance;
 
     private MainWindow m_MainWindow;
