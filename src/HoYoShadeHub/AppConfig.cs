@@ -265,9 +265,8 @@ public static class AppConfig
             var sc = new ServiceCollection();
             sc.AddMemoryCache();
             sc.AddLogging(c => c.AddSerilog(Log.Logger));
-            DohService.Provider = DohProvider;
-            DohService.Enabled = EnableDoh;
-            DohService.EnableEch = EnableEch;
+            InitializeDohAutoSelector();
+            ApplyNetworkSettings();
             sc.AddHttpClient().ConfigureHttpClientDefaults(config =>
             {
                 config.RemoveAllLoggers();
@@ -526,6 +525,10 @@ public static class AppConfig
 
 
 
+    /// <summary>
+    /// The provider chosen by the user. While <see cref="DohAutoSelect"/> is on it is kept (for when Auto is turned
+    /// off again) but not used: <see cref="DohService.Provider"/> then holds the provider DohAutoSelector chose.
+    /// </summary>
     public static DohProvider DohProvider
     {
         get => GetValue(HoYoShadeHub.Core.Networking.DohProvider.Cloudflare);
@@ -537,8 +540,177 @@ public static class AppConfig
             }
 
             SetValue(value);
-            DohService.Provider = value;
+            if (!DohAutoSelect)
+            {
+                DohService.Provider = value;
+            }
         }
+    }
+
+
+    /// <summary>
+    /// "Auto" DoH provider. A separate setting rather than a <see cref="Core.Networking.DohProvider"/> value, so
+    /// <see cref="DohProvider"/> (and every saved configuration) keeps holding a real provider.
+    /// On by default; <see cref="MigrateDohAutoSelect"/> keeps it off for users who had chosen a provider before
+    /// this setting existed.
+    /// </summary>
+    public static bool DohAutoSelect
+    {
+        get => GetValue(true);
+        set
+        {
+            if (DohAutoSelect == value)
+            {
+                return;
+            }
+
+            SetValue(value);
+            ApplyDohAutoSelect(value);
+        }
+    }
+
+
+    private static void ApplyDohAutoSelect(bool value)
+    {
+        DohAutoSelector.Enabled = value;
+        if (!value)
+        {
+            DohService.Provider = DohProvider;
+        }
+    }
+
+
+    // Saved result of the automatic choice, used until the next measurement ends.
+    private static string? DohAutoSelectedProvider
+    {
+        get => GetValue<string>();
+        set => SetValue(value);
+    }
+
+
+    // Unix seconds: independent of the culture the value is formatted with.
+    private static long DohAutoSelectedAt
+    {
+        get => GetValue<long>();
+        set => SetValue(value);
+    }
+
+
+    private static string? DohAutoRanking
+    {
+        get => GetValue<string>();
+        set => SetValue(value);
+    }
+
+
+    private static readonly object _dohAutoSaveLock = new();
+
+
+    private static void InitializeDohAutoSelector()
+    {
+        DohAutoSelector.Log += (isWarning, message) =>
+        {
+            if (isWarning)
+            {
+                Log.Warning(message);
+            }
+            else
+            {
+                Log.Information(message);
+            }
+        };
+
+        DohAutoSelector.StateChanged += (_, _) =>
+        {
+            if (!_isUiProcess)
+            {
+                return;
+            }
+
+            // Saves the measured choice (not a failover switch), so the next start uses it right away.
+            var current = DohAutoSelector.Selected;
+            if (current is null)
+            {
+                return;
+            }
+
+            lock (_dohAutoSaveLock)
+            {
+                DohAutoSelectedProvider = current.Value.ToString();
+                DohAutoSelectedAt = DohAutoSelector.SelectedAt.ToUnixTimeSeconds();
+                DohAutoRanking = string.Join(",", DohAutoSelector.Ranking);
+            }
+        };
+
+    }
+
+
+    // Only the process showing the UI measures DoH providers. The helper processes that also load these settings
+    // (play time logging, starting a game from a shortcut) use the choice it saved.
+    private static bool _isUiProcess;
+
+
+    /// <summary>Called once by the process that shows the UI, before the UI starts.</summary>
+    public static void SetUiProcess()
+    {
+        _isUiProcess = true;
+        if (_serviceProvider is not null)
+        {
+            ApplyNetworkSettings();
+        }
+    }
+
+
+    /// <summary>
+    /// Applies the saved DoH and ECH settings to the running app: at startup, and when the welcome page has opened the
+    /// data folder. Never blocks: Auto starts with its saved choice and measures in the background.
+    /// </summary>
+    public static void ApplyNetworkSettings()
+    {
+        MigrateDohAutoSelect();
+
+        if (DohAutoSelector.Selected is null)
+        {
+            DohProvider? selected = Enum.TryParse<DohProvider>(DohAutoSelectedProvider, out var p) && Enum.IsDefined(p) ? p : null;
+            var ranking = (DohAutoRanking ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => Enum.TryParse<DohProvider>(x, out var r) && Enum.IsDefined(r) ? r : (DohProvider?)null)
+                .OfType<DohProvider>()
+                .ToArray();
+            DohAutoSelector.Initialize(selected, DateTimeOffset.FromUnixTimeSeconds(Math.Clamp(DohAutoSelectedAt, 0, 253402300799)), ranking);
+        }
+
+        // ECH before Auto: it decides which providers qualify. DoH last, so it starts with the right provider.
+        DohService.EnableEch = EnableEch;
+        if (DohAutoSelect && !_isUiProcess)
+        {
+            DohService.Provider = DohAutoSelector.Selected ?? DohAutoSelector.FallbackProvider;
+        }
+        else
+        {
+            ApplyDohAutoSelect(DohAutoSelect);
+        }
+        DohService.Enabled = EnableDoh;
+    }
+
+
+    /// <summary>
+    /// Decides <see cref="DohAutoSelect"/> once for settings saved by a version without it, and saves the decision.
+    /// Those versions (from 0.0.0-Beta.8) saved <see cref="DohProvider"/> only when the user changed it, so a saved
+    /// provider, Cloudflare included, is a deliberate choice: it stays in use. Everyone else was on the default and
+    /// gets the new one, Auto. Must run before anything writes <see cref="DohProvider"/>.
+    /// </summary>
+    public static void MigrateDohAutoSelect()
+    {
+        if (string.IsNullOrWhiteSpace(UserDataFolder) || GetValue<string>(null, nameof(DohAutoSelect)) is not null)
+        {
+            return;
+        }
+
+        string? savedProvider = GetValue<string>(null, nameof(DohProvider));
+        bool hasChosenProvider = Enum.TryParse<DohProvider>(savedProvider, out var provider) && Enum.IsDefined(provider);
+        SetValue(!hasChosenProvider, nameof(DohAutoSelect));
+        Log.Information($"DoH auto select: no saved setting, set to {!hasChosenProvider} (saved provider: {savedProvider ?? "none"})");
     }
 
 

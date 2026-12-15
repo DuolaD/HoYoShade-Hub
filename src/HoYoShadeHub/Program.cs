@@ -119,6 +119,7 @@ public static class Program
         }
 
 
+        AppConfig.SetUiProcess();
         global::WinRT.ComWrappersSupport.InitializeComWrappers();
         global::Microsoft.UI.Xaml.Application.Start((p) =>
         {

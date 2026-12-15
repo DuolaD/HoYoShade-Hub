@@ -26,12 +26,15 @@ public sealed partial class NetworkSettingDialog : ContentDialog
 
     public bool IsWelcomeMode { get; set; }
     public DohProvider InitialDohProvider { get; set; } = DohProvider.Cloudflare;
+    public bool InitialDohAutoSelect { get; set; }
     public bool InitialEnableDoh { get; set; }
     public bool InitialEnableEch { get; set; }
 
     public bool ConfirmedEnableDoh { get; private set; }
     public bool ConfirmedEnableEch { get; private set; }
+    /// <summary>The provider picked in the list; when <see cref="ConfirmedDohAutoSelect"/>, the one picked before (kept for when Auto is turned off).</summary>
     public DohProvider ConfirmedDohProvider { get; private set; }
+    public bool ConfirmedDohAutoSelect { get; private set; }
 
     private string _regionCode = string.Empty;
     private enum RegionFetchStatus { Fetching, Success, Failed, Unknown }
@@ -56,6 +59,7 @@ public sealed partial class NetworkSettingDialog : ContentDialog
 
     private bool _originalDohEnabled;
     private DohProvider _originalDohProvider;
+    private bool _originalDohAutoSelect;
     private bool _originalEchEnabled;
 
     public NetworkSettingDialog()
@@ -77,6 +81,7 @@ public sealed partial class NetworkSettingDialog : ContentDialog
 
         _originalDohEnabled = IsWelcomeMode ? InitialEnableDoh : AppConfig.EnableDoh;
         _originalDohProvider = IsWelcomeMode ? InitialDohProvider : AppConfig.DohProvider;
+        _originalDohAutoSelect = IsWelcomeMode ? InitialDohAutoSelect : AppConfig.DohAutoSelect;
         _originalEchEnabled = IsWelcomeMode ? InitialEnableEch : AppConfig.EnableEch;
 
         _enableDoh = _originalDohEnabled;
@@ -89,6 +94,8 @@ public sealed partial class NetworkSettingDialog : ContentDialog
         // The chosen values are applied only when the user confirms (ContentDialog_PrimaryButtonClick).
 
         InitializeDohProviders();
+        DohAutoSelector.StateChanged -= DohAutoSelector_StateChanged;
+        DohAutoSelector.StateChanged += DohAutoSelector_StateChanged;
         RefreshSystemProxyStatus();
         _ = RefreshNetworkStatusAsync();
         _ = FetchLocationAsync();
@@ -96,6 +103,7 @@ public sealed partial class NetworkSettingDialog : ContentDialog
 
     private void NetworkSettingDialog_Unloaded(object sender, RoutedEventArgs e)
     {
+        DohAutoSelector.StateChanged -= DohAutoSelector_StateChanged;
         _networkStatusCancellationTokenSource?.Cancel();
         _networkStatusCancellationTokenSource?.Dispose();
         _networkStatusCancellationTokenSource = null;
@@ -122,6 +130,7 @@ public sealed partial class NetworkSettingDialog : ContentDialog
             else
             {
                 OnPropertyChanged(nameof(EnableEch));
+                EnsureDohAutoMeasured();
             }
             _ = RefreshNetworkStatusAsync();
         }
@@ -158,6 +167,7 @@ public sealed partial class NetworkSettingDialog : ContentDialog
             }
 
             _selectedDohProvider = value;
+            EnsureDohAutoMeasured();
             OnPropertyChanged();
             OnPropertyChanged(nameof(DohDescriptionText));
             _ = RefreshNetworkStatusAsync();
@@ -165,11 +175,13 @@ public sealed partial class NetworkSettingDialog : ContentDialog
     }
 
     /// <summary>
-    /// The DoH provider currently selected in the dialog (not yet applied).
+    /// The DoH provider currently selected in the dialog (not yet applied); for Auto, the provider Auto uses.
     /// </summary>
-    private DohProvider PreviewDohProvider => SelectedDohProvider is not null
-        ? (DohProvider)SelectedDohProvider.ServerIndex
-        : _originalDohProvider;
+    private DohProvider PreviewDohProvider => SelectedDohProvider is null
+        ? _originalDohProvider
+        : DohAutoProviderItem.IsAuto(SelectedDohProvider)
+            ? DohAutoSelector.CurrentProvider
+            : (DohProvider)SelectedDohProvider.ServerIndex;
 
     /// <summary>
     /// Handler for the dialog's own checks (speed, region) with the values shown in the dialog, passed as overrides,
@@ -184,20 +196,29 @@ public sealed partial class NetworkSettingDialog : ContentDialog
     {
         ConfirmedEnableDoh = EnableDoh;
         ConfirmedEnableEch = EnableEch;
-        ConfirmedDohProvider = SelectedDohProvider is not null
-            ? (DohProvider)SelectedDohProvider.ServerIndex
-            : DohProvider.Cloudflare;
+        ConfirmedDohAutoSelect = DohAutoProviderItem.IsAuto(SelectedDohProvider);
+        ConfirmedDohProvider = SelectedDohProvider is null
+            ? DohProvider.Cloudflare
+            : ConfirmedDohAutoSelect
+                ? _originalDohProvider
+                : (DohProvider)SelectedDohProvider.ServerIndex;
 
         // Apply the confirmed values to the running app now, in both modes. In welcome mode the settings are only
         // saved later (WelcomeView.Start), but WelcomeView tests the network right after this with the global DohService.
-        DohService.Provider = ConfirmedDohProvider;
-        DohService.Enabled = ConfirmedEnableDoh;
+        // ECH first: with Auto on, the ECH setting decides which providers qualify.
         DohService.EnableEch = ConfirmedEnableEch;
+        DohAutoSelector.Enabled = ConfirmedDohAutoSelect;
+        if (!ConfirmedDohAutoSelect)
+        {
+            DohService.Provider = ConfirmedDohProvider;
+        }
+        DohService.Enabled = ConfirmedEnableDoh;
 
         if (!IsWelcomeMode)
         {
             AppConfig.EnableDoh = ConfirmedEnableDoh;
             AppConfig.DohProvider = ConfirmedDohProvider;
+            AppConfig.DohAutoSelect = ConfirmedDohAutoSelect;
             AppConfig.EnableEch = ConfirmedEnableEch;
             AppConfig.SaveConfiguration();
         }
@@ -216,7 +237,8 @@ public sealed partial class NetworkSettingDialog : ContentDialog
 
     public string DohProviderText => GetLangString("SettingPage_DohProvider");
 
-    public string DohDescriptionText => string.Format(CultureInfo.CurrentCulture, GetLangString("SettingPage_DohDescriptionMostDnsRequestsFormat"), SelectedDohProvider?.Name ?? "Cloudflare");
+    public string DohDescriptionText => string.Format(CultureInfo.CurrentCulture, GetLangString("SettingPage_DohDescriptionMostDnsRequestsFormat"),
+        DohAutoProviderItem.IsAuto(SelectedDohProvider) ? GetDohProviderName(DohAutoSelector.CurrentProvider) : SelectedDohProvider?.Name ?? "Cloudflare");
 
     public string NetworkDescriptionText => GetLangString("SettingPage_NetworkDescription");
 
@@ -270,9 +292,10 @@ public sealed partial class NetworkSettingDialog : ContentDialog
 
     private void InitializeDohProviders()
     {
-        int savedProvider = (int)_originalDohProvider;
+        int savedProvider = _originalDohAutoSelect ? DohAutoProviderItem.AutoIndex : (int)_originalDohProvider;
 
         DohProviders.Clear();
+        DohProviders.Add(DohAutoProviderItem.Create());
         DohProviders.Add(new DownloadServerItem { Name = GetDohProviderName(DohProvider.Cloudflare), ServerIndex = (int)DohProvider.Cloudflare });
         DohProviders.Add(new DownloadServerItem { Name = GetDohProviderName(DohProvider.Google), ServerIndex = (int)DohProvider.Google });
         DohProviders.Add(new DownloadServerItem { Name = GetDohProviderName(DohProvider.CleanBrowsing), ServerIndex = (int)DohProvider.CleanBrowsing });
@@ -286,28 +309,46 @@ public sealed partial class NetworkSettingDialog : ContentDialog
         _ = UpdateDohLatenciesAsync();
     }
 
-    private static string GetDohProviderName(DohProvider provider)
+    private static string GetDohProviderName(DohProvider provider) => DohAutoProviderItem.GetProviderName(provider);
+
+    /// <summary>
+    /// With DoH and Auto picked in the dialog and nothing measured yet, measures in the background, so the dialog can
+    /// show which provider Auto will use.
+    /// </summary>
+    private void EnsureDohAutoMeasured()
     {
-        return provider switch
+        if (EnableDoh && DohAutoProviderItem.IsAuto(SelectedDohProvider))
         {
-            DohProvider.Aliyun => Lang.HoYoShadeDownloadView_Server_AlibabaCloud,
-            DohProvider.Tencent => Lang.HoYoShadeDownloadView_Server_TencentCloud,
-            DohProvider.OpenDns => "OpenDNS",
-            _ => provider.ToString(),
-        };
+            DohAutoSelector.EnsureMeasured();
+        }
+    }
+
+    private void UpdateDohAutoItem()
+    {
+        if (DohProviders.FirstOrDefault(DohAutoProviderItem.IsAuto) is { } autoItem)
+        {
+            DohAutoProviderItem.Update(autoItem, DohProviders);
+        }
+        OnPropertyChanged(nameof(DohDescriptionText));
+    }
+
+    private void DohAutoSelector_StateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue?.TryEnqueue(UpdateDohAutoItem);
     }
 
     private async Task UpdateDohLatenciesAsync()
     {
         try
         {
-            foreach (var provider in DohProviders)
+            var providers = DohProviders.Where(x => !DohAutoProviderItem.IsAuto(x)).ToList();
+            foreach (var provider in providers)
             {
                 provider.LatencyText = Lang.FileSettingPage_ServerLatencyChecking;
                 provider.LatencyColor = new SolidColorBrush(Microsoft.UI.Colors.Gray);
             }
 
-            var tasks = DohProviders.Select(async provider =>
+            var tasks = providers.Select(async provider =>
             {
                 try
                 {
@@ -329,6 +370,10 @@ public sealed partial class NetworkSettingDialog : ContentDialog
                     {
                         provider.LatencyText = result.Status == DohLatencyStatus.Timeout ? Lang.FileSettingPage_ServerLatencyTimeout : Lang.FileSettingPage_ServerUnavailable;
                         provider.LatencyColor = new SolidColorBrush(Microsoft.UI.Colors.Red);
+                    }
+                    if (DohAutoSelector.CurrentProvider == (DohProvider)provider.ServerIndex)
+                    {
+                        UpdateDohAutoItem();
                     }
                 }
                 catch (Exception ex)

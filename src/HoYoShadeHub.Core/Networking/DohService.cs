@@ -35,7 +35,7 @@ public enum DohLatencyStatus
 /// <summary>Result of <see cref="DohService.MeasureDohLatencyAsync(DohProvider, CancellationToken)"/>; Milliseconds is -1 unless Status is Ok.</summary>
 public readonly record struct DohLatencyResult(DohLatencyStatus Status, long Milliseconds);
 
-public static class DohService
+public static partial class DohService
 {
     private sealed class DnsCacheItem
     {
@@ -153,7 +153,17 @@ public static class DohService
     public static bool EnableEch
     {
         get => _enableEch;
-        set => _enableEch = value;
+        set
+        {
+            if (_enableEch == value)
+            {
+                return;
+            }
+
+            _enableEch = value;
+            // With ECH on, the automatic choice must also return ECH configs: rank the last results again.
+            DohAutoSelector.OnEchSettingChanged();
+        }
     }
 
 
@@ -170,6 +180,8 @@ public static class DohService
 
             _enabled = value;
             ClearDnsCache(flushSystemDnsCache: false);
+            // Auto only measures while DoH is in use.
+            DohAutoSelector.OnDohEnabledChanged();
             if (value)
             {
                 _ = RefreshDohServerAddressesAsync();
@@ -214,8 +226,16 @@ public static class DohService
             {
                 _ = RefreshDohServerAddressesAsync();
             }
+            ProviderChanged?.Invoke(null, EventArgs.Empty);
         }
     }
+
+
+    /// <summary>
+    /// Raised after <see cref="Provider"/> changed (by the user or by <see cref="DohAutoSelector"/>), on the thread
+    /// that changed it.
+    /// </summary>
+    public static event EventHandler? ProviderChanged;
 
 
 
@@ -272,7 +292,7 @@ public static class DohService
     /// <summary>
     /// Measures a DoH provider the way it is really used: resolves the DoH server through the bootstrap DNS,
     /// then sends real DoH queries (TLS, HTTP, a valid DNS answer) over one fresh connection.
-    /// Returns the faster of the two queries made after the first one (the first one includes the TLS handshake;
+    /// Returns the fastest of the queries made after the first one (the first one includes the TLS handshake;
     /// DoH connections are reused in normal use). Any failure after the TCP connect (TLS, an HTTP error such as
     /// Quad9's 505 on HTTP/1.1, an invalid answer) is reported as <see cref="DohLatencyStatus.Failed"/>, so a
     /// provider that only accepts TCP no longer looks healthy.
@@ -312,58 +332,13 @@ public static class DohService
 
 
     /// <summary>
-    /// Sends three DoH queries to <paramref name="dohEndpoint"/> over one connection to <paramref name="addresses"/>.
+    /// Times several DoH queries to <paramref name="dohEndpoint"/> over one connection to <paramref name="addresses"/>.
     /// Separate from the provider overload so it can be pointed at any endpoint (tests use local fake servers).
     /// </summary>
     internal static async Task<DohLatencyResult> MeasureDohLatencyAsync(string dohEndpoint, IPAddress[] addresses, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(timeout);
-
-        using var handler = new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            AllowAutoRedirect = false,
-            ConnectCallback = async (context, ct) =>
-            {
-                var (stream, error) = await TryConnectAsync(addresses, context.DnsEndPoint.Port, ct);
-                if (stream is null)
-                {
-                    ThrowConnectFailure(error);
-                }
-                return stream!;
-            },
-        };
-        using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-
-        try
-        {
-            long best = long.MaxValue;
-            for (int i = 0; i < 3; i++)
-            {
-                var stopwatch = Stopwatch.StartNew();
-                await SendDohLatencyQueryAsync(client, dohEndpoint, timeoutCts.Token);
-                stopwatch.Stop();
-                if (i > 0)
-                {
-                    best = Math.Min(best, stopwatch.ElapsedMilliseconds);
-                }
-            }
-            return new(DohLatencyStatus.Ok, best);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // Only the caller's cancellation propagates.
-            throw;
-        }
-        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
-        {
-            return new(DohLatencyStatus.Timeout, -1);
-        }
-        catch
-        {
-            return new(DohLatencyStatus.Failed, -1);
-        }
+        var probe = await ProbeDohEndpointAsync(dohEndpoint, addresses, timeout, includeChecks: false, cancellationToken);
+        return probe.Latency;
     }
 
 
@@ -1030,9 +1005,15 @@ public static class DohService
 
     private static async Task<(IPAddress[] Addresses, long MinTtl)> QueryDohRecordSafeAsync(string host, string type, CancellationToken cancellationToken, DohProvider? providerOverride = null)
     {
+        DohProvider usedProvider = providerOverride ?? _provider;
         try
         {
-            return await QueryDohRecordAsync(host, type, cancellationToken, providerOverride);
+            var result = await QueryDohRecordAsync(host, type, cancellationToken, usedProvider);
+            if (providerOverride == null)
+            {
+                DohAutoSelector.ReportQueryResult(usedProvider, success: true);
+            }
+            return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1040,6 +1021,10 @@ public static class DohService
         }
         catch
         {
+            if (providerOverride == null)
+            {
+                DohAutoSelector.ReportQueryResult(usedProvider, success: false);
+            }
             return ([], 0);
         }
     }
@@ -1425,12 +1410,13 @@ public static class DohService
             return cacheItem.EchConfig;
         }
 
+        DohProvider usedProvider = providerOverride ?? _provider;
         try
         {
             byte[] queryMessage = BuildDnsQueryMessage(host, 65);
             string dnsParam = Convert.ToBase64String(queryMessage).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-            var endpoint = GetProviderEndpoint(providerOverride ?? _provider);
+            var endpoint = GetProviderEndpoint(usedProvider);
             string url = $"{endpoint.DohEndpoint}?dns={dnsParam}";
 
             using var request = CreateDohRequest(url);
@@ -1444,6 +1430,7 @@ public static class DohService
             if (providerOverride == null)
             {
                 _echCache[host] = (echConfig != null, echConfig, DateTimeOffset.UtcNow.AddMinutes(5));
+                DohAutoSelector.ReportQueryResult(usedProvider, success: true);
             }
             return echConfig;
         }
@@ -1457,6 +1444,7 @@ public static class DohService
             if (providerOverride == null)
             {
                 _echCache[host] = (false, null, DateTimeOffset.UtcNow.AddSeconds(30));
+                DohAutoSelector.ReportQueryResult(usedProvider, success: false);
             }
             return null;
         }

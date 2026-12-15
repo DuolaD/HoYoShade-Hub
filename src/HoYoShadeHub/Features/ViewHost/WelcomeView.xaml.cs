@@ -32,6 +32,8 @@ public sealed partial class WelcomeView : UserControl
 {
     private bool _welcomeEnableDoh;
     private DohProvider _welcomeDohProvider = DohProvider.Cloudflare;
+    private bool _welcomeDohAutoSelect;
+    private bool _welcomeNetworkSettingsConfirmed;
     private bool _welcomeEnableEch;
 
 
@@ -148,6 +150,7 @@ public sealed partial class WelcomeView : UserControl
 
         _welcomeEnableDoh = AppConfig.EnableDoh;
         _welcomeDohProvider = AppConfig.DohProvider;
+        _welcomeDohAutoSelect = AppConfig.DohAutoSelect;
         _welcomeEnableEch = AppConfig.EnableEch;
 
         RefreshSystemProxyStatus();
@@ -454,10 +457,21 @@ public sealed partial class WelcomeView : UserControl
             AppConfig.UserDataFolder = UserDataFolder;
             DatabaseService.SetDatabase(UserDataFolder);
 
-            // Persist the cached welcome network settings to the database now that UserDataFolder is set
-            AppConfig.EnableDoh = _welcomeEnableDoh;
-            AppConfig.DohProvider = _welcomeDohProvider;
-            AppConfig.EnableEch = _welcomeEnableEch;
+            // The folder may hold the settings of an earlier version: migrate them before anything is written.
+            AppConfig.MigrateDohAutoSelect();
+            if (_welcomeNetworkSettingsConfirmed)
+            {
+                // Persist the cached welcome network settings to the database now that UserDataFolder is set
+                AppConfig.EnableDoh = _welcomeEnableDoh;
+                if (!_welcomeDohAutoSelect)
+                {
+                    AppConfig.DohProvider = _welcomeDohProvider;
+                }
+                AppConfig.DohAutoSelect = _welcomeDohAutoSelect;
+                AppConfig.EnableEch = _welcomeEnableEch;
+            }
+            // Not confirmed here: the values on this page are only defaults, keep the ones saved in the folder.
+            AppConfig.ApplyNetworkSettings();
 
             AppConfig.SaveConfiguration();
             WeakReferenceMessenger.Default.Send(new NavigateToQuickSetupPageMessage());
@@ -482,6 +496,7 @@ public sealed partial class WelcomeView : UserControl
                 IsWelcomeMode = true,
                 InitialEnableDoh = _welcomeEnableDoh,
                 InitialDohProvider = _welcomeDohProvider,
+                InitialDohAutoSelect = _welcomeDohAutoSelect,
                 InitialEnableEch = _welcomeEnableEch
             };
             var result = await dialog.ShowAsync();
@@ -490,7 +505,9 @@ public sealed partial class WelcomeView : UserControl
             {
                 _welcomeEnableDoh = dialog.ConfirmedEnableDoh;
                 _welcomeDohProvider = dialog.ConfirmedDohProvider;
+                _welcomeDohAutoSelect = dialog.ConfirmedDohAutoSelect;
                 _welcomeEnableEch = dialog.ConfirmedEnableEch;
+                _welcomeNetworkSettingsConfirmed = true;
 
                 TestSpeedCommand.Execute(null);
             }

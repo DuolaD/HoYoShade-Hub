@@ -1683,6 +1683,9 @@ Delete 咗之後，你需要重新掃 QR Code 登入嗶哩嗶哩帳號。</value
   <data name="SettingPage_DohProvider" xml:space="preserve">
     <value>揀 DNS 供應商：</value>
   </data>
+  <data name="SettingPage_DohProviderAutoFormat" xml:space="preserve">
+    <value>自動（而家用緊：{0}）</value>
+  </data>
   <data name="SettingPage_DohDescriptionMostDnsRequestsFormat" xml:space="preserve">
     <value>啟用安全加密嘅 DNS (DoH) 發送網絡請求去 {0}，用嚟繞過傳統嘅 DNS 劫持同污染，解決部分連線問題。</value>
   </data>

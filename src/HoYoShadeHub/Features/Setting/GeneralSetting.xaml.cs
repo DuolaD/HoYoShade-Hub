@@ -68,6 +68,8 @@ public sealed partial class GeneralSetting : PageBase
         InitializeLanguageSelector();
         InitializeCloseWindowOption();
         InitializeDohProviders();
+        DohAutoSelector.StateChanged -= DohAutoSelector_StateChanged;
+        DohAutoSelector.StateChanged += DohAutoSelector_StateChanged;
         RefreshSystemProxyStatus();
         _ = FetchLocationAsync();
     }
@@ -75,6 +77,7 @@ public sealed partial class GeneralSetting : PageBase
 
     protected override void OnUnloaded()
     {
+        DohAutoSelector.StateChanged -= DohAutoSelector_StateChanged;
         _networkStatusCancellationTokenSource?.Cancel();
         _networkStatusCancellationTokenSource?.Dispose();
         _networkStatusCancellationTokenSource = null;
@@ -149,13 +152,17 @@ public sealed partial class GeneralSetting : PageBase
             }
 
             _selectedDohProvider = value;
-            if (value != null)
+            if (DohAutoProviderItem.IsAuto(value))
+            {
+                AppConfig.DohAutoSelect = true;
+                UpdateDohAutoItem();
+            }
+            else if (value != null)
             {
                 var provider = (DohProvider)value.ServerIndex;
-                if (AppConfig.DohProvider != provider)
-                {
-                    AppConfig.DohProvider = provider;
-                }
+                // Provider first, so turning Auto off switches straight to it.
+                AppConfig.DohProvider = provider;
+                AppConfig.DohAutoSelect = false;
             }
             OnPropertyChanged();
             OnPropertyChanged(nameof(DohDescriptionText));
@@ -173,7 +180,8 @@ public sealed partial class GeneralSetting : PageBase
     public string DohProviderText => GetLangString("SettingPage_DohProvider");
 
 
-    public string DohDescriptionText => string.Format(CultureInfo.CurrentCulture, GetLangString("SettingPage_DohDescriptionMostDnsRequestsFormat"), SelectedDohProvider?.Name ?? "Cloudflare");
+    public string DohDescriptionText => string.Format(CultureInfo.CurrentCulture, GetLangString("SettingPage_DohDescriptionMostDnsRequestsFormat"),
+        DohAutoProviderItem.IsAuto(SelectedDohProvider) ? GetDohProviderName(DohService.Provider) : SelectedDohProvider?.Name ?? "Cloudflare");
 
 
     public string NetworkDescriptionText => GetLangString("SettingPage_NetworkDescription");
@@ -240,9 +248,10 @@ public sealed partial class GeneralSetting : PageBase
 
     private void InitializeDohProviders()
     {
-        int savedProvider = (int)AppConfig.DohProvider;
+        int savedProvider = AppConfig.DohAutoSelect ? DohAutoProviderItem.AutoIndex : (int)AppConfig.DohProvider;
 
         DohProviders.Clear();
+        DohProviders.Add(DohAutoProviderItem.Create());
         DohProviders.Add(new DownloadServerItem { Name = GetDohProviderName(DohProvider.Cloudflare), ServerIndex = (int)DohProvider.Cloudflare });
         DohProviders.Add(new DownloadServerItem { Name = GetDohProviderName(DohProvider.Google), ServerIndex = (int)DohProvider.Google });
         DohProviders.Add(new DownloadServerItem { Name = GetDohProviderName(DohProvider.CleanBrowsing), ServerIndex = (int)DohProvider.CleanBrowsing });
@@ -257,24 +266,32 @@ public sealed partial class GeneralSetting : PageBase
     }
 
 
-    private static string GetDohProviderName(DohProvider provider)
+    private static string GetDohProviderName(DohProvider provider) => DohAutoProviderItem.GetProviderName(provider);
+
+
+    private void UpdateDohAutoItem()
     {
-        return provider switch
+        if (DohProviders.FirstOrDefault(DohAutoProviderItem.IsAuto) is { } autoItem)
         {
-            DohProvider.Aliyun => Lang.HoYoShadeDownloadView_Server_AlibabaCloud,
-            DohProvider.Tencent => Lang.HoYoShadeDownloadView_Server_TencentCloud,
-            DohProvider.OpenDns => "OpenDNS",
-            _ => provider.ToString(),
-        };
+            DohAutoProviderItem.Update(autoItem, DohProviders);
+        }
+        OnPropertyChanged(nameof(DohDescriptionText));
+    }
+
+
+    private void DohAutoSelector_StateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue?.TryEnqueue(UpdateDohAutoItem);
     }
 
 
     private void RefreshDohProviderNames()
     {
-        foreach (var provider in DohProviders)
+        foreach (var provider in DohProviders.Where(x => !DohAutoProviderItem.IsAuto(x)))
         {
             provider.Name = GetDohProviderName((DohProvider)provider.ServerIndex);
         }
+        UpdateDohAutoItem();
 
         OnPropertyChanged(nameof(DohDescriptionText));
         OnPropertyChanged(nameof(NetworkDescriptionText));
@@ -287,13 +304,14 @@ public sealed partial class GeneralSetting : PageBase
 
     private async Task UpdateDohLatenciesAsync()
     {
-        foreach (var provider in DohProviders)
+        var providers = DohProviders.Where(x => !DohAutoProviderItem.IsAuto(x)).ToList();
+        foreach (var provider in providers)
         {
             provider.LatencyText = Lang.FileSettingPage_ServerLatencyChecking;
             provider.LatencyColor = new SolidColorBrush(Microsoft.UI.Colors.Gray);
         }
 
-        var tasks = DohProviders.Select(async provider =>
+        var tasks = providers.Select(async provider =>
         {
             var result = await DohService.MeasureDohLatencyAsync((DohProvider)provider.ServerIndex);
             long latency = result.Milliseconds;
@@ -313,6 +331,10 @@ public sealed partial class GeneralSetting : PageBase
             {
                 provider.LatencyText = result.Status == DohLatencyStatus.Timeout ? Lang.FileSettingPage_ServerLatencyTimeout : Lang.FileSettingPage_ServerUnavailable;
                 provider.LatencyColor = new SolidColorBrush(Microsoft.UI.Colors.Red);
+            }
+            if (DohService.Provider == (DohProvider)provider.ServerIndex)
+            {
+                UpdateDohAutoItem();
             }
         });
         await Task.WhenAll(tasks);

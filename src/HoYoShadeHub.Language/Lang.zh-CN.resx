@@ -1672,6 +1672,9 @@
   <data name="SettingPage_DohProvider" xml:space="preserve">
     <value>选择 DNS 提供商：</value>
   </data>
+  <data name="SettingPage_DohProviderAutoFormat" xml:space="preserve">
+    <value>自动（当前：{0}）</value>
+  </data>
   <data name="SettingPage_DohDescriptionMostDnsRequestsFormat" xml:space="preserve">
     <value>启用安全加密的 DNS (DoH) 发送网络请求至 {0}，以绕过传统 DNS 劫持和污染，解决部分连接问题。</value>
   </data>

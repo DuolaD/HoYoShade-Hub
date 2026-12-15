@@ -1924,7 +1924,7 @@ public static class DiagnosticService
 
         if (forceDohEch)
         {
-            var targetProvider = specificProvider ?? AppConfig.DohProvider;
+            var targetProvider = specificProvider ?? DohService.Provider;
             await ExecuteDohEchRescueAsync(info, targetProvider, cts.Token, isManualRetest: true);
             return info;
         }
@@ -1981,7 +1981,7 @@ public static class DiagnosticService
         // Phase 2: If native direct probing failed on all tiers, test DoH + ECH rescue!
         if (!info.DirectConnectionSuccess)
         {
-            var targetProvider = specificProvider ?? AppConfig.DohProvider;
+            var targetProvider = specificProvider ?? DohService.Provider;
             _logger.LogInformation("Network diag: all direct tiers failed. Starting DoH + ECH rescue probe with {Provider}...", targetProvider);
             await ExecuteDohEchRescueAsync(info, targetProvider, cts.Token, isManualRetest: false);
         }

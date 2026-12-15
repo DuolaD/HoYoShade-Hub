@@ -1683,6 +1683,9 @@
   <data name="SettingPage_DohProvider" xml:space="preserve">
     <value>選擇 DNS 供應商：</value>
   </data>
+  <data name="SettingPage_DohProviderAutoFormat" xml:space="preserve">
+    <value>自動（目前：{0}）</value>
+  </data>
   <data name="SettingPage_DohDescriptionMostDnsRequestsFormat" xml:space="preserve">
     <value>啟用安全加密的 DNS (DoH) 發送網路請求至 {0}，以繞過傳統 DNS 劫持和污染，解決部分連線問題。</value>
   </data>

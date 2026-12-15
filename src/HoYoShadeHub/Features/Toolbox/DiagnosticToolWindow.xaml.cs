@@ -504,7 +504,7 @@ public sealed partial class DiagnosticToolWindow : WindowEx
         }
     }
 
-    private DohProvider _selectedDohProvider = AppConfig.DohProvider;
+    private DohProvider _selectedDohProvider = DohService.Provider;
     public DohProvider SelectedDohProvider
     {
         get => _selectedDohProvider;

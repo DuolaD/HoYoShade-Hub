@@ -1,5 +1,6 @@
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
+using HoYoShadeHub.Core.Networking;
 using HoYoShadeHub.RPC;
 using HoYoShadeHub.RPC.Env;
 using System;
@@ -22,6 +23,26 @@ internal class RpcService
     public RpcService(ILogger<RpcService> logger)
     {
         _logger = logger;
+        // The RPC process does not choose a DoH provider itself (no Auto): it gets the one in use here, again
+        // whenever that changes (Auto choosing another one, failover, the user's choice).
+        DohService.ProviderChanged += (_, _) => PushNetworkSettings();
+    }
+
+
+    private async void PushNetworkSettings()
+    {
+        try
+        {
+            if (CheckRpcServerRunning())
+            {
+                var client = CreateRpcClient<Env.EnvClient>();
+                await client.SetEnviromentAsync(CreateEnviromentMessage(), deadline: DateTime.UtcNow.AddSeconds(3));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Push network settings to rpc server");
+        }
     }
 
 
@@ -107,7 +128,8 @@ internal class RpcService
             // The RPC process has no settings of its own: it uses these for DohService (DoH / ECH / provider).
             EnableDoh = AppConfig.EnableDoh,
             EnableEch = AppConfig.EnableEch,
-            DohProvider = (int)AppConfig.DohProvider,
+            // The provider in use, never "Auto" (that is a separate setting of this process).
+            DohProvider = (int)DohService.Provider,
         };
     }
 

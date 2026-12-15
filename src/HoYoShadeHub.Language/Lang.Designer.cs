@@ -3935,6 +3935,15 @@ namespace HoYoShadeHub.Language {
         }
         
         /// <summary>
+        ///   查找类似 Auto (current: {0}) 的本地化字符串。
+        /// </summary>
+        public static string SettingPage_DohProviderAutoFormat {
+            get {
+                return ResourceManager.GetString("SettingPage_DohProviderAutoFormat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 Donate 的本地化字符串。
         /// </summary>
         public static string SettingPage_Donate {
