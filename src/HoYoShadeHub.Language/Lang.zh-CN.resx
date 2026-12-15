@@ -2460,4 +2460,52 @@
   <data name="ExMBlenderRepairTool_PartialSuccessPeriod" xml:space="preserve">
     <value>。</value>
   </data>
+  <data name="NetworkCheck_SuggestTitle" xml:space="preserve">
+    <value>让网络连接更稳定？</value>
+  </data>
+  <data name="NetworkCheck_Enable" xml:space="preserve">
+    <value>一键启用</value>
+  </data>
+  <data name="NetworkCheck_Decline" xml:space="preserve">
+    <value>不用了</value>
+  </data>
+  <data name="NetworkCheck_SuggestMessage" xml:space="preserve">
+    <value>在你当前的网络下，本程序需要的部分服务可能连接不稳定。启用加密 DNS 与加密连接（DoH + ECH）可以改善这个问题。</value>
+  </data>
+  <data name="NetworkCheck_Notice" xml:space="preserve">
+    <value>仅对本程序生效，不影响系统和其它程序。启用后，本程序的域名查询会发送给所用的 DNS 提供商。你可以随时在设置中更改。</value>
+  </data>
+  <data name="NetworkCheck_EnabledTitle" xml:space="preserve">
+    <value>已改善网络连接</value>
+  </data>
+  <data name="NetworkCheck_EnabledMessageFormat" xml:space="preserve">
+    <value>检测到网络连接异常，已启用加密 DNS 与加密连接（DoH + ECH）。本程序的域名查询现在会发送给 DNS 提供商（当前：{0}），不影响其它程序。</value>
+  </data>
+  <data name="NetworkCheck_Undo" xml:space="preserve">
+    <value>撤销</value>
+  </data>
+  <data name="NetworkCheck_Checking" xml:space="preserve">
+    <value>正在检查网络连接…</value>
+  </data>
+  <data name="NetworkCheck_Skip" xml:space="preserve">
+    <value>跳过</value>
+  </data>
+  <data name="NetworkCheck_SetupTitle" xml:space="preserve">
+    <value>先让网络准备好</value>
+  </data>
+  <data name="NetworkCheck_SetupMessage" xml:space="preserve">
+    <value>你当前的网络可能会影响接下来的下载。</value>
+  </data>
+  <data name="NetworkCheck_SetupEnable" xml:space="preserve">
+    <value>启用加密连接（推荐）</value>
+  </data>
+  <data name="NetworkCheck_SetupEnableDescription" xml:space="preserve">
+    <value>使用加密 DNS 与加密连接（DoH + ECH），已确认在你的网络下可用。</value>
+  </data>
+  <data name="NetworkCheck_SetupDecline" xml:space="preserve">
+    <value>不启用</value>
+  </data>
+  <data name="NetworkCheck_SetupDeclineDescription" xml:space="preserve">
+    <value>下载和更新可能会失败。</value>
+  </data>
 </root>

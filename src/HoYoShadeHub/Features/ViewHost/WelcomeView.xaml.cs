@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.Web.WebView2.Core;
 using HoYoShadeHub.Core.Networking;
 using HoYoShadeHub.Features.Database;
+using HoYoShadeHub.Features.NetworkCheck;
 using HoYoShadeHub.Features.Setting;
 using HoYoShadeHub.Helpers;
 using HoYoShadeHub.Language;
@@ -461,7 +462,7 @@ public sealed partial class WelcomeView : UserControl
 
 
     [RelayCommand]
-    private void Start()
+    private async Task StartAsync()
     {
         try
         {
@@ -486,12 +487,25 @@ public sealed partial class WelcomeView : UserControl
                 }
                 AppConfig.DohAutoSelect = _welcomeDohAutoSelect;
                 AppConfig.EnableEch = _welcomeEnableEch;
+                if (!_welcomeEnableDoh)
+                {
+                    // Left off on purpose.
+                    AppConfig.PauseNetworkCheck();
+                }
             }
             // Not confirmed here: the values on this page are only defaults, keep the ones saved in the folder.
             AppConfig.ApplyNetworkSettings();
 
             AppConfig.SaveConfiguration();
-            WeakReferenceMessenger.Default.Send(new NavigateToQuickSetupPageMessage());
+
+            if (await NetworkCheckService.NeedsSetupPageAsync())
+            {
+                WeakReferenceMessenger.Default.Send(new NavigateToNetworkSetupPageMessage());
+            }
+            else if (!App.IsExiting)
+            {
+                WeakReferenceMessenger.Default.Send(new NavigateToQuickSetupPageMessage());
+            }
         }
         catch (Exception ex)
         {

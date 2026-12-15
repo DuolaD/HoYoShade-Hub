@@ -9,6 +9,7 @@ using Microsoft.Windows.AppLifecycle;
 using HoYoShadeHub.Features.Background;
 using HoYoShadeHub.Features.Database;
 using HoYoShadeHub.Features.GameLauncher;
+using HoYoShadeHub.Features.NetworkCheck;
 using HoYoShadeHub.Features.Overlay;
 using HoYoShadeHub.Features.Screenshot;
 using HoYoShadeHub.Frameworks;
@@ -57,8 +58,10 @@ public sealed partial class MainWindow : WindowEx
         _nextPresenter = NextContentPresenter;
         InitializeMainWindow();
         LoadContentView();
+        NetworkCheckService.Start(this);
         WeakReferenceMessenger.Default.Register<AccentColorChangedMessage>(this, OnAccentColorChanged);
         WeakReferenceMessenger.Default.Register<WelcomePageFinishedMessage>(this, OnWelcomePageFinished);
+        WeakReferenceMessenger.Default.Register<NavigateToNetworkSetupPageMessage>(this, OnNavigateToNetworkSetupPage);
         WeakReferenceMessenger.Default.Register<NavigateToQuickSetupPageMessage>(this, OnNavigateToQuickSetupPage);
         WeakReferenceMessenger.Default.Register<NavigateToDownloadPageMessage>(this, OnNavigateToDownloadPage);
         WeakReferenceMessenger.Default.Register<NavigateToReShadeDownloadPageMessage>(this, OnNavigateToReShadeDownloadPage);
@@ -144,7 +147,7 @@ public sealed partial class MainWindow : WindowEx
 
     private void NavigateToView(UIElement newContent, ViewTransitionType transitionType)
     {
-        bool isWizardView = newContent is WelcomeView or HoYoShadeDownloadView or ReShadeDownloadView or QuickSetupView;
+        bool isWizardView = newContent is WelcomeView or NetworkSetupView or HoYoShadeDownloadView or ReShadeDownloadView or QuickSetupView;
         IsWizardViewActive = isWizardView;
 
         if (transitionType == ViewTransitionType.None || !AreAnimationsEnabled() || _currentPresenter.Content == null)
@@ -317,6 +320,12 @@ public sealed partial class MainWindow : WindowEx
             App.Current.EnsureSystemTray();
             _mainViewLoaded = true;
         }
+    }
+
+
+    private void OnNavigateToNetworkSetupPage(object _, NavigateToNetworkSetupPageMessage __)
+    {
+        NavigateToView(new NetworkSetupView(), ViewTransitionType.SlideFromRight);
     }
 
 

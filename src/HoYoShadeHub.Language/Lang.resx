@@ -2454,4 +2454,53 @@ When the content provider supports ECH, the program will preferentially attempt 
     <value>Unable to start the installation service. Please check administrator privileges or antivirus software.
 Log directory: {0}</value>
   </data>
-<data name="ExMBlenderRepairTool_NoConfigFileFound" xml:space="preserve"><value>No config file found in the selected game plugin(s).</value></data><data name="ExMBlenderRepairTool_NoCookieFileFound" xml:space="preserve"><value>No cookies.json file found in the selected game plugin(s).</value></data><data name="ExMBlenderRepairTool_PartialSuccessDeleted" xml:space="preserve"><value>Successfully deleted {0} file(s)</value></data><data name="ExMBlenderRepairTool_PartialSuccessNotFound" xml:space="preserve"><value>, {0} file(s) not found</value></data><data name="ExMBlenderRepairTool_PartialSuccessFailed" xml:space="preserve"><value>, {0} file(s) failed to delete</value></data><data name="ExMBlenderRepairTool_PartialSuccessPeriod" xml:space="preserve"><value>.</value></data></root>
+<data name="ExMBlenderRepairTool_NoConfigFileFound" xml:space="preserve"><value>No config file found in the selected game plugin(s).</value></data><data name="ExMBlenderRepairTool_NoCookieFileFound" xml:space="preserve"><value>No cookies.json file found in the selected game plugin(s).</value></data><data name="ExMBlenderRepairTool_PartialSuccessDeleted" xml:space="preserve"><value>Successfully deleted {0} file(s)</value></data><data name="ExMBlenderRepairTool_PartialSuccessNotFound" xml:space="preserve"><value>, {0} file(s) not found</value></data><data name="ExMBlenderRepairTool_PartialSuccessFailed" xml:space="preserve"><value>, {0} file(s) failed to delete</value></data><data name="ExMBlenderRepairTool_PartialSuccessPeriod" xml:space="preserve"><value>.</value></data>
+  <data name="NetworkCheck_SuggestTitle" xml:space="preserve">
+    <value>Make your connection more reliable?</value>
+  </data>
+  <data name="NetworkCheck_Enable" xml:space="preserve">
+    <value>Turn on</value>
+  </data>
+  <data name="NetworkCheck_Decline" xml:space="preserve">
+    <value>No thanks</value>
+  </data>
+  <data name="NetworkCheck_SuggestMessage" xml:space="preserve">
+    <value>Some services this app needs may be unstable on your network. Turning on encrypted DNS and encrypted connections (DoH + ECH) can help.</value>
+  </data>
+  <data name="NetworkCheck_Notice" xml:space="preserve">
+    <value>Only affects this app, not your system or other programs. This app's domain lookups will be sent to the DNS provider in use. You can change it at any time in Settings.</value>
+  </data>
+  <data name="NetworkCheck_EnabledTitle" xml:space="preserve">
+    <value>Connection problem fixed</value>
+  </data>
+  <data name="NetworkCheck_EnabledMessageFormat" xml:space="preserve">
+    <value>Your network was blocking services this app needs, so encrypted DNS and encrypted connections (DoH + ECH) were turned on. This app's domain lookups are now sent to a DNS provider (currently {0}). Other programs are not affected.</value>
+  </data>
+  <data name="NetworkCheck_Undo" xml:space="preserve">
+    <value>Undo</value>
+  </data>
+  <data name="NetworkCheck_Checking" xml:space="preserve">
+    <value>Checking your network connection…</value>
+  </data>
+  <data name="NetworkCheck_Skip" xml:space="preserve">
+    <value>Skip</value>
+  </data>
+  <data name="NetworkCheck_SetupTitle" xml:space="preserve">
+    <value>Get your network ready first</value>
+  </data>
+  <data name="NetworkCheck_SetupMessage" xml:space="preserve">
+    <value>Your network may keep the next downloads from working properly.</value>
+  </data>
+  <data name="NetworkCheck_SetupEnable" xml:space="preserve">
+    <value>Turn on encrypted connections (recommended)</value>
+  </data>
+  <data name="NetworkCheck_SetupEnableDescription" xml:space="preserve">
+    <value>Uses encrypted DNS and encrypted connections (DoH + ECH). Tested and working on your network.</value>
+  </data>
+  <data name="NetworkCheck_SetupDecline" xml:space="preserve">
+    <value>Leave it off</value>
+  </data>
+  <data name="NetworkCheck_SetupDeclineDescription" xml:space="preserve">
+    <value>Downloads and updates may fail.</value>
+  </data>
+</root>

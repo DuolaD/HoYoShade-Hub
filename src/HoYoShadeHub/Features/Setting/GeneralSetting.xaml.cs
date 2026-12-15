@@ -65,6 +65,12 @@ public sealed partial class GeneralSetting : PageBase
         {
             OnPropertyChanged(nameof(LocationText));
         });
+        // The network check can change these while this page is open.
+        WeakReferenceMessenger.Default.Register<EchSettingChangedMessage>(this, (_, _) =>
+        {
+            OnPropertyChanged(nameof(EnableDoh));
+            OnPropertyChanged(nameof(EnableEch));
+        });
         WeakReferenceMessenger.Default.Register<MainWindowClosedMessage>(this, (_, _) =>
         {
             StopNetworkTests();

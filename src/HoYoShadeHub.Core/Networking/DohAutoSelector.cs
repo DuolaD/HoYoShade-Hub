@@ -566,7 +566,7 @@ public static class DohAutoSelector
 
 
     /// <summary>/24 for IPv4, /48 for IPv6: CDNs hand out different addresses of the same network.</summary>
-    private static string GetNetworkKey(IPAddress address)
+    internal static string GetNetworkKey(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6)
         {

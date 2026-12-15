@@ -7069,5 +7069,85 @@ namespace HoYoShadeHub.Language {
                 return ResourceManager.GetString("QuickSetupView_Error_StartRpcFailed", resourceCulture);
             }
         }
+        public static string NetworkCheck_SuggestTitle {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SuggestTitle", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_SuggestMessage {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SuggestMessage", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_Enable {
+            get {
+                return ResourceManager.GetString("NetworkCheck_Enable", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_Decline {
+            get {
+                return ResourceManager.GetString("NetworkCheck_Decline", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_Notice {
+            get {
+                return ResourceManager.GetString("NetworkCheck_Notice", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_EnabledTitle {
+            get {
+                return ResourceManager.GetString("NetworkCheck_EnabledTitle", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_EnabledMessageFormat {
+            get {
+                return ResourceManager.GetString("NetworkCheck_EnabledMessageFormat", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_Undo {
+            get {
+                return ResourceManager.GetString("NetworkCheck_Undo", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_Checking {
+            get {
+                return ResourceManager.GetString("NetworkCheck_Checking", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_Skip {
+            get {
+                return ResourceManager.GetString("NetworkCheck_Skip", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_SetupTitle {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SetupTitle", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_SetupMessage {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SetupMessage", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_SetupEnable {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SetupEnable", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_SetupEnableDescription {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SetupEnableDescription", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_SetupDecline {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SetupDecline", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_SetupDeclineDescription {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SetupDeclineDescription", resourceCulture);
+            }
+        }
     }
 }

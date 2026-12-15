@@ -487,9 +487,13 @@ public static class AppConfig
     }
 
 
+    // Settings key from before there was a choice of providers.
+    private const string EnableDohKey = "EnableCloudflareDohViaCloudflare";
+
+
     public static bool EnableDoh
     {
-        get => GetValue(false, nameof(EnableCloudflareDohViaCloudflare));
+        get => GetValue(false, EnableDohKey);
         set
         {
             if (EnableDoh == value)
@@ -497,12 +501,14 @@ public static class AppConfig
                 return;
             }
 
-            SetValue(value, nameof(EnableCloudflareDohViaCloudflare));
+            SetValue(value, EnableDohKey);
             DohService.Enabled = value;
 
             if (!value)
             {
                 EnableEch = false;
+                // Turned off on purpose: the network check must not turn it on again at the next start.
+                PauseNetworkCheck();
             }
         }
     }
@@ -521,6 +527,46 @@ public static class AppConfig
             SetValue(value);
             DohService.EnableEch = value;
         }
+    }
+
+
+    /// <summary>Turns DoH + ECH on and saves it, starting with <paramref name="provider"/> (confirmed to work by the network check).</summary>
+    public static void KeepDohEch(DohProvider provider)
+    {
+        // ECH first: with Auto on, it decides which providers qualify. DoH last, so it starts with the right provider.
+        DohService.EnableEch = true;
+        if (!DohAutoSelect && DohProvider != provider)
+        {
+            // The provider the user had chosen does not work here.
+            DohAutoSelect = true;
+        }
+        DohService.Provider = provider;
+        EnableDoh = true;
+        EnableEch = true;
+        SaveConfiguration();
+    }
+
+
+    /// <summary>Unix seconds until which the network check stays off, because the user turned its offer down.</summary>
+    public static long NetworkCheckPausedUntil
+    {
+        get => GetValue<long>();
+        set => SetValue(value);
+    }
+
+
+    /// <summary>Keeps the network check off for 30 days.</summary>
+    public static void PauseNetworkCheck()
+    {
+        NetworkCheckPausedUntil = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+    }
+
+
+    /// <summary>The network check suggests DoH + ECH only once (it can still turn it on by itself, see NetworkCheckService).</summary>
+    public static bool NetworkCheckSuggested
+    {
+        get => GetValue(false);
+        set => SetValue(value);
     }
 
 

@@ -1,0 +1,265 @@
+using CommunityToolkit.Mvvm.Messaging;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using HoYoShadeHub.Core.Networking;
+using HoYoShadeHub.Features.RPC;
+using HoYoShadeHub.Features.Setting;
+using HoYoShadeHub.Features.ViewHost;
+using HoYoShadeHub.Helpers;
+using Serilog;
+using System;
+using System.Globalization;
+using System.Threading.Tasks;
+
+namespace HoYoShadeHub.Features.NetworkCheck;
+
+/// <summary>
+/// Runs <see cref="NetworkInterferenceDetector"/> once per app start and acts on its result. Made for users who ignore
+/// messages: doing nothing must leave them with a working connection.
+/// <list type="bullet">
+/// <item>First setup: <see cref="NetworkSetupView"/> is one of the steps, with DoH + ECH selected.</item>
+/// <item>Later, confirmed problem: DoH + ECH is turned on and saved; the message only offers to undo it.</item>
+/// <item>Later, possible problem: suggested in a dialog, once.</item>
+/// </list>
+/// </summary>
+internal static class NetworkCheckService
+{
+
+    private static readonly TimeSpan StartDelay = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long the welcome page waits for the check before it shows the next page.</summary>
+    private static readonly TimeSpan WelcomePageWait = TimeSpan.FromSeconds(1.5);
+
+
+    private static Task<NetworkInterferenceResult>? _checkTask;
+
+
+    /// <summary>Starts the check in the background, the first time the main window opens. Never throws.</summary>
+    public static async void Start(MainWindow window)
+    {
+        if (_checkTask is not null)
+        {
+            return;
+        }
+
+        // No data folder yet: the setup pages ask for the result.
+        bool isFirstSetup = string.IsNullOrWhiteSpace(AppConfig.UserDataFolder);
+        _checkTask = CheckAsync();
+        if (isFirstSetup)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await GetResultAsync();
+            if (result.Provider is not { } provider)
+            {
+                return;
+            }
+            if (result.Action is NetworkInterferenceAction.Switch)
+            {
+                EnableWithUndo(provider);
+            }
+            else if (!AppConfig.NetworkCheckSuggested)
+            {
+                await ShowSuggestionAsync(window, provider);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Network check: showing the result failed");
+        }
+    }
+
+
+    private static async Task<NetworkInterferenceResult> CheckAsync()
+    {
+        try
+        {
+            // Let the window show up first.
+            await Task.Delay(StartDelay);
+            if (!ShouldRun())
+            {
+                return NetworkInterferenceResult.None;
+            }
+
+            // The first service requested also sets up the log file: on the welcome page nothing has done that yet.
+            _ = AppConfig.GetService<RpcService>();
+            NetworkInterferenceDetector.Log += WriteLog;
+            DohProvider? preferred = AppConfig.DohAutoSelect ? null : AppConfig.DohProvider;
+            return await Task.Run(() => NetworkInterferenceDetector.DetectAsync(preferred));
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Network check failed");
+            return NetworkInterferenceResult.None;
+        }
+        finally
+        {
+            NetworkInterferenceDetector.Log -= WriteLog;
+        }
+    }
+
+
+    private static bool ShouldRun()
+    {
+        return !App.IsExiting
+            && !AppConfig.EnableDoh
+            && DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= AppConfig.NetworkCheckPausedUntil;
+    }
+
+
+    /// <summary>Waits for the check. No action if DoH was turned on, or the offer turned down, since it started.</summary>
+    public static async Task<NetworkInterferenceResult> GetResultAsync()
+    {
+        if (_checkTask is null || !ShouldRun())
+        {
+            return NetworkInterferenceResult.None;
+        }
+        var result = await _checkTask;
+        return ShouldRun() ? result : NetworkInterferenceResult.None;
+    }
+
+
+    /// <summary>
+    /// Called by the welcome page once the settings are saved: whether <see cref="NetworkSetupView"/> comes next.
+    /// Also true if the check is still running after a short wait; that page then waits for it.
+    /// </summary>
+    public static async Task<bool> NeedsSetupPageAsync()
+    {
+        var result = GetResultAsync();
+        await Task.WhenAny(result, Task.Delay(WelcomePageWait));
+        return !App.IsExiting && (!result.IsCompleted || (await result).Provider is not null);
+    }
+
+
+    /// <summary>The user did not wait for the check on the setup page: still fix a confirmed problem when it ends.</summary>
+    public static async void ContinueInBackground()
+    {
+        try
+        {
+            var result = await GetResultAsync();
+            if (result is { Action: NetworkInterferenceAction.Switch, Provider: { } provider })
+            {
+                EnableWithUndo(provider);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Network check: showing the result failed");
+        }
+    }
+
+
+    private static void WriteLog(bool isWarning, string message)
+    {
+        if (isWarning)
+        {
+            Log.Warning(message);
+        }
+        else
+        {
+            Log.Information(message);
+        }
+    }
+
+
+    /// <summary>Turns DoH + ECH on and saves it. The message stays until it is closed, which keeps the change.</summary>
+    private static void EnableWithUndo(DohProvider provider)
+    {
+        bool wasAutoSelect = AppConfig.DohAutoSelect;
+        Enable(provider);
+
+        var infoBar = new InfoBar
+        {
+            Severity = InfoBarSeverity.Success,
+            Title = Lang.NetworkCheck_EnabledTitle,
+            Message = string.Format(CultureInfo.CurrentCulture, Lang.NetworkCheck_EnabledMessageFormat, DohAutoProviderItem.GetProviderName(provider)),
+        };
+        var undo = new Button { Content = Lang.NetworkCheck_Undo, Margin = new Thickness(0, 0, 0, 12) };
+        undo.Click += (_, _) =>
+        {
+            infoBar.IsOpen = false;
+            Decline();
+            AppConfig.DohAutoSelect = wasAutoSelect;
+        };
+        infoBar.Content = undo;
+        InAppToast.MainWindow?.Show(infoBar);
+    }
+
+
+    private static async Task ShowSuggestionAsync(MainWindow window, DohProvider provider)
+    {
+        // Own buttons: the large one is the recommended answer, the other one is only a link.
+        var enable = new Button
+        {
+            Content = Lang.NetworkCheck_Enable,
+            Style = Application.Current.Resources["AccentButtonStyle"] as Style,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 48,
+            FontSize = 18,
+        };
+        var decline = new HyperlinkButton
+        {
+            Content = Lang.NetworkCheck_Decline,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var dialog = new ContentDialog
+        {
+            Title = Lang.NetworkCheck_SuggestTitle,
+            Content = new StackPanel
+            {
+                Spacing = 16,
+                Children =
+                {
+                    new TextBlock { Text = Lang.NetworkCheck_SuggestMessage, TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = Lang.NetworkCheck_Notice, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.8 },
+                    enable,
+                    decline,
+                },
+            },
+            XamlRoot = window.Content.XamlRoot,
+        };
+        enable.Click += (_, _) =>
+        {
+            dialog.Hide();
+            Enable(provider);
+        };
+        decline.Click += (_, _) =>
+        {
+            dialog.Hide();
+            Decline();
+        };
+        dialog.Opened += (_, _) => enable.Focus(FocusState.Programmatic);
+
+        // Throws if another dialog is open: the suggestion is then made at the next start.
+        var answer = dialog.ShowAsync();
+        AppConfig.NetworkCheckSuggested = true;
+        await answer;
+    }
+
+
+    public static void Enable(DohProvider provider)
+    {
+        AppConfig.KeepDohEch(provider);
+        OnSettingsChanged();
+    }
+
+
+    /// <summary>Turns DoH + ECH off if it is on, and keeps the check off for a while.</summary>
+    public static void Decline()
+    {
+        AppConfig.EnableDoh = false;
+        AppConfig.PauseNetworkCheck();
+        OnSettingsChanged();
+    }
+
+
+    private static void OnSettingsChanged()
+    {
+        // The RPC process downloads and installs: it must use the same settings.
+        AppConfig.GetService<RpcService>().PushNetworkSettings();
+        WeakReferenceMessenger.Default.Send(new EchSettingChangedMessage());
+    }
+}

@@ -29,7 +29,8 @@ internal class RpcService
     }
 
 
-    private async void PushNetworkSettings()
+    /// <summary>Sends the current network settings to the RPC process if it is running.</summary>
+    public async void PushNetworkSettings()
     {
         try
         {
