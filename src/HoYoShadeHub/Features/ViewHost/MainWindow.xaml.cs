@@ -45,6 +45,11 @@ public sealed partial class MainWindow : WindowEx
     private ContentControl _nextPresenter = null!;
     private CompositionScopedBatch? _activeTransitionBatch;
 
+#if DEBUG
+    /// <summary>The network setup page was opened directly, see <see cref="NetworkCheckPreview"/>.</summary>
+    private bool _networkSetupPreview;
+#endif
+
     public bool IsWizardViewActive { get; private set; }
     public bool IsCurrentViewWizard => IsWizardViewActive;
 
@@ -57,7 +62,17 @@ public sealed partial class MainWindow : WindowEx
         _currentPresenter = CurrentContentPresenter;
         _nextPresenter = NextContentPresenter;
         InitializeMainWindow();
-        LoadContentView();
+#if DEBUG
+        _networkSetupPreview = NetworkCheckPreview.Mode is NetworkCheckPreviewMode.Setup or NetworkCheckPreviewMode.Checking;
+        if (_networkSetupPreview)
+        {
+            NavigateToView(new NetworkSetupView(), ViewTransitionType.None);
+        }
+        else
+#endif
+        {
+            LoadContentView();
+        }
         NetworkCheckService.Start(this);
         WeakReferenceMessenger.Default.Register<AccentColorChangedMessage>(this, OnAccentColorChanged);
         WeakReferenceMessenger.Default.Register<WelcomePageFinishedMessage>(this, OnWelcomePageFinished);
@@ -331,6 +346,15 @@ public sealed partial class MainWindow : WindowEx
 
     private void OnNavigateToQuickSetupPage(object _, NavigateToQuickSetupPageMessage m)
     {
+#if DEBUG
+        if (_networkSetupPreview)
+        {
+            // The quick setup page changes settings when it loads: go to the normal start page instead.
+            _networkSetupPreview = false;
+            LoadContentView();
+            return;
+        }
+#endif
         var transitionType = (m.SlideFromLeft || _currentPresenter.Content is HoYoShadeDownloadView or ReShadeDownloadView)
             ? ViewTransitionType.SlideFromLeft
             : ViewTransitionType.SlideFromRight;

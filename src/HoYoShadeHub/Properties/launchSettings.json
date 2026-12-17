@@ -4,6 +4,26 @@
       "commandName": "Project",
       "commandLineArgs": "",
       "nativeDebugging": false
+    },
+    "网络检测：全屏步骤": {
+      "commandName": "Project",
+      "commandLineArgs": "--network-check-preview=setup",
+      "nativeDebugging": false
+    },
+    "网络检测：检测中": {
+      "commandName": "Project",
+      "commandLineArgs": "--network-check-preview=checking",
+      "nativeDebugging": false
+    },
+    "网络检测：自动开启": {
+      "commandName": "Project",
+      "commandLineArgs": "--network-check-preview=enabled",
+      "nativeDebugging": false
+    },
+    "网络检测：建议弹窗": {
+      "commandName": "Project",
+      "commandLineArgs": "--network-check-preview=suggest",
+      "nativeDebugging": false
     }
   }
 }

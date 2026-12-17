@@ -45,6 +45,14 @@ internal static class NetworkCheckService
             return;
         }
 
+#if DEBUG
+        if (NetworkCheckPreview.IsActive)
+        {
+            StartPreview(window);
+            return;
+        }
+#endif
+
         // No data folder yet: the setup pages ask for the result.
         bool isFirstSetup = string.IsNullOrWhiteSpace(AppConfig.UserDataFolder);
         _checkTask = CheckAsync(_cancellation.Token);
@@ -74,6 +82,35 @@ internal static class NetworkCheckService
             Log.Warning(ex, "Network check: showing the result failed");
         }
     }
+
+
+#if DEBUG
+    /// <summary>Shows the message chosen with <see cref="NetworkCheckPreview"/>, without a real check.</summary>
+    private static async void StartPreview(MainWindow window)
+    {
+        _checkTask = NetworkCheckPreview.GetResultAsync();
+        try
+        {
+            await Task.Delay(StartDelay);
+            if (App.IsExiting)
+            {
+                return;
+            }
+            if (NetworkCheckPreview.Mode is NetworkCheckPreviewMode.Enabled)
+            {
+                EnableWithUndo(NetworkCheckPreview.Provider);
+            }
+            else if (NetworkCheckPreview.Mode is NetworkCheckPreviewMode.Suggest)
+            {
+                await ShowSuggestionAsync(window, NetworkCheckPreview.Provider);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Network check: showing the preview failed");
+        }
+    }
+#endif
 
 
     /// <summary>Stops a running check, when the user turns it off. Requests already sent cannot be taken back.</summary>
@@ -133,6 +170,12 @@ internal static class NetworkCheckService
 
     private static bool ShouldRun()
     {
+#if DEBUG
+        if (NetworkCheckPreview.IsActive)
+        {
+            return !App.IsExiting;
+        }
+#endif
         return !App.IsExiting
             && AppConfig.NetworkCheckEnabled
             && !AppConfig.EnableDoh
@@ -212,7 +255,10 @@ internal static class NetworkCheckService
         {
             infoBar.IsOpen = false;
             Decline();
-            AppConfig.DohAutoSelect = wasAutoSelect;
+            if (AppConfig.DohAutoSelect != wasAutoSelect)
+            {
+                AppConfig.DohAutoSelect = wasAutoSelect;
+            }
         };
         infoBar.Content = undo;
         InAppToast.MainWindow?.Show(infoBar);
@@ -265,13 +311,24 @@ internal static class NetworkCheckService
 
         // Throws if another dialog is open: the suggestion is then made at the next start.
         var answer = dialog.ShowAsync();
-        AppConfig.NetworkCheckSuggested = true;
+#if DEBUG
+        if (!NetworkCheckPreview.IsActive)
+#endif
+        {
+            AppConfig.NetworkCheckSuggested = true;
+        }
         await answer;
     }
 
 
     public static void Enable(DohProvider provider)
     {
+#if DEBUG
+        if (NetworkCheckPreview.IsActive)
+        {
+            return;
+        }
+#endif
         AppConfig.KeepDohEch(provider);
         OnSettingsChanged();
     }
@@ -280,6 +337,12 @@ internal static class NetworkCheckService
     /// <summary>Turns DoH + ECH off if it is on, and keeps the check off for a while.</summary>
     public static void Decline()
     {
+#if DEBUG
+        if (NetworkCheckPreview.IsActive)
+        {
+            return;
+        }
+#endif
         AppConfig.EnableDoh = false;
         AppConfig.PauseNetworkCheck();
         OnSettingsChanged();
