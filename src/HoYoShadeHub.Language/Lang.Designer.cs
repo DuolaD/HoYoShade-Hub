@@ -7139,6 +7139,16 @@ namespace HoYoShadeHub.Language {
                 return ResourceManager.GetString("NetworkCheck_SetupEnableDescription", resourceCulture);
             }
         }
+        public static string NetworkCheck_SetupProviderAutoFormat {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SetupProviderAutoFormat", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_SetupProviderFormat {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SetupProviderFormat", resourceCulture);
+            }
+        }
         public static string NetworkCheck_SetupDecline {
             get {
                 return ResourceManager.GetString("NetworkCheck_SetupDecline", resourceCulture);

@@ -60,6 +60,9 @@
                             <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Text="{x:Bind lang:Lang.NetworkCheck_SetupEnableDescription}"
                                        TextWrapping="Wrap" />
+                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="{x:Bind ProviderText}"
+                                       TextWrapping="Wrap" />
                         </StackPanel>
                     </RadioButton>
                 </Border>

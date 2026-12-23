@@ -2,8 +2,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Messaging;
 using HoYoShadeHub.Core.Networking;
 using HoYoShadeHub.Features.NetworkCheck;
+using HoYoShadeHub.Features.Setting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using System.Globalization;
 
 
 namespace HoYoShadeHub.Features.ViewHost;
@@ -30,6 +32,10 @@ public sealed partial class NetworkSetupView : UserControl
     public bool IsChecking { get; set => SetProperty(ref field, value); } = true;
 
 
+    /// <summary>Names the provider that will be used, and says so if it is chosen automatically.</summary>
+    public string? ProviderText { get; set => SetProperty(ref field, value); }
+
+
     private async void Grid_Loaded(object sender, RoutedEventArgs e)
     {
         if (!IsChecking)
@@ -45,6 +51,11 @@ public sealed partial class NetworkSetupView : UserControl
         if (result.Provider is { } provider)
         {
             _provider = provider;
+            // Same rule as AppConfig.KeepDohEch: a chosen provider that does not work here is replaced by Auto.
+            bool isAuto = AppConfig.DohAutoSelect || AppConfig.DohProvider != provider;
+            ProviderText = string.Format(CultureInfo.CurrentCulture,
+                                         isAuto ? Lang.NetworkCheck_SetupProviderAutoFormat : Lang.NetworkCheck_SetupProviderFormat,
+                                         DohAutoProviderItem.GetProviderName(provider));
             IsChecking = false;
         }
         else

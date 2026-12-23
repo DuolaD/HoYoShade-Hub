@@ -2494,13 +2494,19 @@
     <value>先让网络准备好</value>
   </data>
   <data name="NetworkCheck_SetupMessage" xml:space="preserve">
-    <value>你当前的网络可能会影响接下来的下载。</value>
+    <value>你的网络可能正受到审查——但我们可以解决这个问题。</value>
   </data>
   <data name="NetworkCheck_SetupEnable" xml:space="preserve">
     <value>启用加密连接（推荐）</value>
   </data>
   <data name="NetworkCheck_SetupEnableDescription" xml:space="preserve">
     <value>使用加密 DNS 与加密连接（DoH + ECH），已确认在你的网络下可用。</value>
+  </data>
+  <data name="NetworkCheck_SetupProviderAutoFormat" xml:space="preserve">
+    <value>DoH 提供商为自动选择，目前为：{0}。</value>
+  </data>
+  <data name="NetworkCheck_SetupProviderFormat" xml:space="preserve">
+    <value>DoH 提供商：{0}。</value>
   </data>
   <data name="NetworkCheck_SetupDecline" xml:space="preserve">
     <value>不启用</value>

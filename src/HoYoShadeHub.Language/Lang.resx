@@ -2489,13 +2489,19 @@ Log directory: {0}</value>
     <value>Get your network ready first</value>
   </data>
   <data name="NetworkCheck_SetupMessage" xml:space="preserve">
-    <value>Your network may keep the next downloads from working properly.</value>
+    <value>Your network may be censored — but we can fix that.</value>
   </data>
   <data name="NetworkCheck_SetupEnable" xml:space="preserve">
     <value>Turn on encrypted connections (recommended)</value>
   </data>
   <data name="NetworkCheck_SetupEnableDescription" xml:space="preserve">
     <value>Uses encrypted DNS and encrypted connections (DoH + ECH). Tested and working on your network.</value>
+  </data>
+  <data name="NetworkCheck_SetupProviderAutoFormat" xml:space="preserve">
+    <value>The DoH provider is chosen automatically, currently: {0}.</value>
+  </data>
+  <data name="NetworkCheck_SetupProviderFormat" xml:space="preserve">
+    <value>DoH provider: {0}.</value>
   </data>
   <data name="NetworkCheck_SetupDecline" xml:space="preserve">
     <value>Leave it off</value>

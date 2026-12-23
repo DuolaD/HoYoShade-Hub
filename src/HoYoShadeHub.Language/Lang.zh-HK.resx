@@ -2505,13 +2505,19 @@ Delete 咗之後，你需要重新掃 QR Code 登入嗶哩嗶哩帳號。</value
     <value>先讓網絡準備好</value>
   </data>
   <data name="NetworkCheck_SetupMessage" xml:space="preserve">
-    <value>你目前的網絡可能會影響接下來的下載。</value>
+    <value>你的網絡可能正受到審查——但我們可以解決這個問題。</value>
   </data>
   <data name="NetworkCheck_SetupEnable" xml:space="preserve">
     <value>啟用加密連線（建議）</value>
   </data>
   <data name="NetworkCheck_SetupEnableDescription" xml:space="preserve">
     <value>使用加密 DNS 與加密連線（DoH + ECH），已確認在你的網絡下可用。</value>
+  </data>
+  <data name="NetworkCheck_SetupProviderAutoFormat" xml:space="preserve">
+    <value>DoH 提供商為自動選擇，目前為：{0}。</value>
+  </data>
+  <data name="NetworkCheck_SetupProviderFormat" xml:space="preserve">
+    <value>DoH 提供商：{0}。</value>
   </data>
   <data name="NetworkCheck_SetupDecline" xml:space="preserve">
     <value>不啟用</value>
