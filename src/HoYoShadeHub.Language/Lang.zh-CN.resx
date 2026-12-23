@@ -2515,9 +2515,9 @@
     <value>下载和更新可能会失败。</value>
   </data>
   <data name="NetworkCheck_SwitchText" xml:space="preserve">
-    <value>自动检测网络异常</value>
+    <value>网络审查检测</value>
   </data>
   <data name="NetworkCheck_SwitchDescription" xml:space="preserve">
-    <value>启动时检查能否正常连接 GitHub，发现异常时自动启用或建议启用 DoH 与 ECH。已启用 DoH 时不会检测。你关闭 DoH 或拒绝启用后，检测会暂停 30 天，将此开关关闭再打开即可提前恢复。关闭后，程序不再为此项检测连接 GitHub、Cloudflare 和 DNS 提供商。</value>
+    <value>启用时，将自动检测网络环境。在你的网络受到审查时发出提醒，并尝试寻找可用替代连接方案。</value>
   </data>
 </root>

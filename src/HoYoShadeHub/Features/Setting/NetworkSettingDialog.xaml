@@ -101,7 +101,16 @@
                                Text="{x:Bind SystemProxyStatusText, Mode=OneWay}" />
                 </StackPanel>
 
-                <ToggleSwitch IsOn="{x:Bind EnableDoh, Mode=TwoWay}"
+                <ToggleSwitch IsOn="{x:Bind NetworkCheckEnabled, Mode=TwoWay}"
+                              OffContent="{x:Bind lang:Lang.NetworkCheck_SwitchText}"
+                              OnContent="{x:Bind lang:Lang.NetworkCheck_SwitchText}" />
+
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="{x:Bind lang:Lang.NetworkCheck_SwitchDescription}"
+                           TextWrapping="Wrap" />
+
+                <ToggleSwitch Margin="0,8,0,0"
+                              IsOn="{x:Bind EnableDoh, Mode=TwoWay}"
                               OffContent="{x:Bind DohSwitchText, Mode=OneWay}"
                               OnContent="{x:Bind DohSwitchText, Mode=OneWay}" />
 
@@ -166,15 +175,6 @@
                            Text="{x:Bind EchRequirementNoticeText, Mode=OneWay}"
                            TextWrapping="Wrap"
                            Visibility="{x:Bind EnableDoh, Converter={StaticResource BoolToVisibilityReversedConverter}}" />
-
-                <ToggleSwitch Margin="0,8,0,0"
-                              IsOn="{x:Bind NetworkCheckEnabled, Mode=TwoWay}"
-                              OffContent="{x:Bind lang:Lang.NetworkCheck_SwitchText}"
-                              OnContent="{x:Bind lang:Lang.NetworkCheck_SwitchText}" />
-
-                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           Text="{x:Bind lang:Lang.NetworkCheck_SwitchDescription}"
-                           TextWrapping="Wrap" />
 
                 <TextBlock Margin="0,8,0,0"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
