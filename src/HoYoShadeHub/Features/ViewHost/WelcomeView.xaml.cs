@@ -495,6 +495,7 @@ public sealed partial class WelcomeView : UserControl
 
             AppConfig.SaveConfiguration();
 
+            NetworkCheckService.StartForSetup();
             if (await NetworkCheckService.NeedsSetupPageAsync())
             {
                 WeakReferenceMessenger.Default.Send(new NavigateToNetworkSetupPageMessage());
@@ -537,10 +538,6 @@ public sealed partial class WelcomeView : UserControl
                 _welcomeDohAutoSelect = dialog.ConfirmedDohAutoSelect;
                 _welcomeEnableEch = dialog.ConfirmedEnableEch;
                 _welcomeNetworkCheckEnabled = dialog.ConfirmedNetworkCheckEnabled;
-                if (_welcomeNetworkCheckEnabled)
-                {
-                    NetworkCheckService.RestartIfCancelled();
-                }
                 _welcomeNetworkSettingsConfirmed = true;
 
                 TestSpeedCommand.Execute(null);

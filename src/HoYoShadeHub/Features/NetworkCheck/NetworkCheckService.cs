@@ -18,7 +18,8 @@ namespace HoYoShadeHub.Features.NetworkCheck;
 /// Runs <see cref="NetworkInterferenceDetector"/> once per app start and acts on its result. Made for users who ignore
 /// messages: doing nothing must leave them with a working connection.
 /// <list type="bullet">
-/// <item>First setup: <see cref="NetworkSetupView"/> is one of the steps, with DoH + ECH selected.</item>
+/// <item>First setup: runs once the user leaves the welcome page, not before. <see cref="NetworkSetupView"/> is then one
+/// of the steps, with DoH + ECH selected.</item>
 /// <item>Later, confirmed problem: DoH + ECH is turned on and saved; the message only offers to undo it.</item>
 /// <item>Later, possible problem: suggested in a dialog, once.</item>
 /// </list>
@@ -37,7 +38,10 @@ internal static class NetworkCheckService
     private static CancellationTokenSource _cancellation = new();
 
 
-    /// <summary>Starts the check in the background, the first time the main window opens. Never throws.</summary>
+    /// <summary>
+    /// Starts the check in the background, the first time the main window opens. During first setup it waits for
+    /// <see cref="StartForSetup"/> instead. Never throws.
+    /// </summary>
     public static async void Start(MainWindow window)
     {
         if (_checkTask is not null)
@@ -53,14 +57,14 @@ internal static class NetworkCheckService
         }
 #endif
 
-        // No data folder yet: the setup pages ask for the result.
-        bool isFirstSetup = string.IsNullOrWhiteSpace(AppConfig.UserDataFolder);
-        _checkTask = CheckAsync(_cancellation.Token);
-        if (isFirstSetup)
+        if (string.IsNullOrWhiteSpace(AppConfig.UserDataFolder))
         {
+            // No data folder yet: this is the welcome page.
             return;
         }
 
+        // Let the window show up first.
+        _checkTask = CheckAsync(StartDelay, _cancellation.Token);
         try
         {
             var result = await GetResultAsync();
@@ -121,31 +125,38 @@ internal static class NetworkCheckService
 
 
     /// <summary>
-    /// Starts the check again after <see cref="Cancel"/>. For the welcome page, where the next page needs the result;
-    /// elsewhere the check runs again at the next start.
+    /// First setup: called when the user leaves the welcome page, once the settings are saved. The next pages ask for
+    /// the result.
     /// </summary>
-    public static void RestartIfCancelled()
+    public static void StartForSetup()
     {
-        if (_cancellation.IsCancellationRequested)
+        if (_checkTask is { IsCompleted: false })
         {
-            _cancellation = new();
-            _checkTask = CheckAsync(_cancellation.Token);
+            return;
         }
+#if DEBUG
+        if (NetworkCheckPreview.IsActive)
+        {
+            return;
+        }
+#endif
+        // The switch may have been turned off and on again on the welcome page.
+        _cancellation = new();
+        _checkTask = CheckAsync(TimeSpan.Zero, _cancellation.Token);
     }
 
 
-    private static async Task<NetworkInterferenceResult> CheckAsync(CancellationToken cancellationToken)
+    private static async Task<NetworkInterferenceResult> CheckAsync(TimeSpan delay, CancellationToken cancellationToken)
     {
         try
         {
-            // Let the window show up first.
-            await Task.Delay(StartDelay, cancellationToken);
+            await Task.Delay(delay, cancellationToken);
             if (!ShouldRun())
             {
                 return NetworkInterferenceResult.None;
             }
 
-            // The first service requested also sets up the log file: on the welcome page nothing has done that yet.
+            // The first service requested also sets up the log file: during first setup nothing may have done that yet.
             _ = AppConfig.GetService<RpcService>();
             NetworkInterferenceDetector.Log += WriteLog;
             DohProvider? preferred = AppConfig.DohAutoSelect ? null : AppConfig.DohProvider;
