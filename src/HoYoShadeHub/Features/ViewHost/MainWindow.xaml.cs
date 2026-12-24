@@ -63,7 +63,7 @@ public sealed partial class MainWindow : WindowEx
         _nextPresenter = NextContentPresenter;
         InitializeMainWindow();
 #if DEBUG
-        _networkSetupPreview = NetworkCheckPreview.Mode is NetworkCheckPreviewMode.Setup or NetworkCheckPreviewMode.Checking;
+        _networkSetupPreview = NetworkCheckPreview.Mode is NetworkCheckPreviewMode.Setup or NetworkCheckPreviewMode.Checking or NetworkCheckPreviewMode.Unresolved;
         if (_networkSetupPreview)
         {
             NavigateToView(new NetworkSetupView(), ViewTransitionType.None);

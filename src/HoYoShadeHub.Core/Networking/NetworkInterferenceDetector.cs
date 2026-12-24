@@ -13,6 +13,9 @@ public enum NetworkInterferenceAction
 
     /// <summary>Use DoH + ECH for this run, then ask whether to keep it.</summary>
     Switch,
+
+    /// <summary>The network is likely censored and GitHub cannot be reached, but DoH + ECH does not help: only tell the user.</summary>
+    Unresolved,
 }
 
 
@@ -59,10 +62,16 @@ public sealed record NetworkInterferenceSignals
 public sealed record NetworkInterferenceScore(int Score, NetworkInterferenceAction Action, IReadOnlyList<string> Reasons);
 
 
-/// <param name="Provider">A provider confirmed to work; null unless <paramref name="Action"/> is set.</param>
+/// <param name="Provider">
+/// A provider confirmed to work, for <see cref="NetworkInterferenceAction.Suggest"/> and
+/// <see cref="NetworkInterferenceAction.Switch"/>; otherwise null.
+/// </param>
 public sealed record NetworkInterferenceResult(NetworkInterferenceAction Action, DohProvider? Provider)
 {
     public static readonly NetworkInterferenceResult None = new(NetworkInterferenceAction.None, null);
+
+    /// <summary>Every GitHub site answered over the normal connection. False too if the check did not run.</summary>
+    public bool IsGitHubReachable { get; init; }
 }
 
 
@@ -81,6 +90,11 @@ public static class NetworkInterferenceDetector
     public const int SwitchScore = 80;
 
     private const string ExitRegionUrl = "https://www.cloudflare.com/cdn-cgi/trace";
+
+    // The page Windows itself uses to tell whether there is internet access. Plain HTTP, reachable on censored networks.
+    private const string ConnectivityUrl = "http://www.msftconnecttest.com/connecttest.txt";
+
+    private const string ConnectivityAnswer = "Microsoft Connect Test";
 
     // raw.githubusercontent.com is DohService.TamperCheckHost: the providers' answers for it are known.
     private static readonly string[] GitHubUrls =
@@ -130,7 +144,7 @@ public static class NetworkInterferenceDetector
         if (Evaluate(signals with { GitHubDns = DnsCheckResult.Tampered }).Action is NetworkInterferenceAction.None)
         {
             WriteResult(signals, Evaluate(signals), "no action");
-            return NetworkInterferenceResult.None;
+            return new(NetworkInterferenceAction.None, null) { IsGitHubReachable = signals.IsGitHubReachable };
         }
 
         var refresh = DohAutoSelector.RefreshAsync();
@@ -153,7 +167,7 @@ public static class NetworkInterferenceDetector
         if (score.Action is NetworkInterferenceAction.None)
         {
             WriteResult(signals, score, "no action");
-            return NetworkInterferenceResult.None;
+            return new(NetworkInterferenceAction.None, null) { IsGitHubReachable = signals.IsGitHubReachable };
         }
 
         // Never offer something that does not work, or does not help, on this network.
@@ -167,12 +181,28 @@ public static class NetworkInterferenceDetector
             if (signals.IsGitHubReachable ? works.All(x => x) : works.Any(x => x))
             {
                 WriteResult(signals, score, $"{score.Action} with {provider}");
-                return new(score.Action, provider);
+                return new(score.Action, provider) { IsGitHubReachable = signals.IsGitHubReachable };
             }
         }
 
-        WriteResult(signals, score, "no action: DoH + ECH does not help on this network");
-        return NetworkInterferenceResult.None;
+        if (signals.IsGitHubReachable)
+        {
+            WriteResult(signals, score, "no action: DoH + ECH does not work on this network, but GitHub does");
+            return new(NetworkInterferenceAction.None, null) { IsGitHubReachable = true };
+        }
+
+        // Without any internet access GitHub cannot be reached either: that is not censorship.
+        bool isOnline = exitRegion is not null
+            || results?.Values.Any(x => x.Latency.Status is DohLatencyStatus.Ok) is true
+            || await HasInternetAccessAsync(cancellationToken);
+        if (!isOnline)
+        {
+            WriteResult(signals, score, "no action: no internet access");
+            return NetworkInterferenceResult.None;
+        }
+
+        WriteResult(signals, score, "tell the user: DoH + ECH does not help on this network");
+        return new(NetworkInterferenceAction.Unresolved, null);
     }
 
 
@@ -307,6 +337,23 @@ public static class NetworkInterferenceDetector
         {
             using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             return true;
+        }
+        catch when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+
+    private static async Task<bool> HasInternetAccessAsync(CancellationToken cancellationToken)
+    {
+        using var client = CreateClient(DohService.CreateSocketsHttpHandler(enabled: false, enableEch: false));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(RequestTimeout);
+        try
+        {
+            // The text is compared because the login page of a public Wi-Fi answers any address.
+            return (await client.GetStringAsync(ConnectivityUrl, cts.Token)).Contains(ConnectivityAnswer, StringComparison.Ordinal);
         }
         catch when (!cancellationToken.IsCancellationRequested)
         {

@@ -30,7 +30,7 @@
                       VerticalAlignment="Center"
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto"
-                      Visibility="{x:Bind IsChecking, Converter={StaticResource BoolToVisibilityReversedConverter}}">
+                      Visibility="{x:Bind IsOffer}">
             <StackPanel MaxWidth="680"
                         HorizontalAlignment="Left"
                         Spacing="16">
@@ -91,6 +91,40 @@
             </StackPanel>
         </ScrollViewer>
 
+        <!--  没有可用方案  -->
+        <StackPanel MaxWidth="680"
+                    Margin="48,48,48,112"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center"
+                    Spacing="16"
+                    Visibility="{x:Bind IsUnresolved}">
+            <TextBlock FontSize="26"
+                       FontWeight="SemiBold"
+                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                       Text="{x:Bind lang:Lang.NetworkCheck_SetupTitle}"
+                       TextWrapping="Wrap" />
+            <TextBlock FontSize="16"
+                       Text="{x:Bind lang:Lang.NetworkCheck_SetupUnresolvedMessage}"
+                       TextWrapping="Wrap" />
+            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="{x:Bind lang:Lang.NetworkCheck_SetupUnresolvedAdvice}"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Margin="0,0,80,48"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    Orientation="Horizontal"
+                    Spacing="12"
+                    Visibility="{x:Bind IsUnresolved}">
+            <Button Height="40"
+                    Click="Button_ContinueAnyway_Click"
+                    Content="{x:Bind lang:Lang.NetworkCheck_ContinueAnyway}" />
+            <Button Height="40"
+                    Click="Button_Recheck_Click"
+                    Content="{x:Bind lang:Lang.NetworkCheck_Recheck}"
+                    Style="{ThemeResource AccentButtonStyle}" />
+        </StackPanel>
+
         <!--  下一步 / 跳过  -->
         <Button Height="40"
                 Margin="0,0,80,48"
@@ -100,7 +134,7 @@
                 Click="Button_Next_Click"
                 CornerRadius="8,20,20,8"
                 Style="{ThemeResource AccentButtonStyle}"
-                Visibility="{x:Bind IsChecking, Converter={StaticResource BoolToVisibilityReversedConverter}}">
+                Visibility="{x:Bind IsOffer}">
             <TextBlock Margin="4,0,8,0"
                        FontSize="14"
                        IsTextScaleFactorEnabled="False"

@@ -2520,4 +2520,28 @@
   <data name="NetworkCheck_SwitchDescription" xml:space="preserve">
     <value>启用时，将自动检测网络环境。在你的网络受到审查时发出提醒，并尝试寻找可用替代连接方案。</value>
   </data>
+  <data name="NetworkCheck_SetupUnresolvedMessage" xml:space="preserve">
+    <value>你的网络可能正受到审查，我们暂时没有找到可用的连接方案。</value>
+  </data>
+  <data name="NetworkCheck_SetupUnresolvedAdvice" xml:space="preserve">
+    <value>建议先开启 VPN 或代理，再重新检测。你也可以继续，但下载和更新可能会失败。</value>
+  </data>
+  <data name="NetworkCheck_Recheck" xml:space="preserve">
+    <value>重新检测</value>
+  </data>
+  <data name="NetworkCheck_ContinueAnyway" xml:space="preserve">
+    <value>仍然继续</value>
+  </data>
+  <data name="NetworkCheck_WarningTitle" xml:space="preserve">
+    <value>你的网络可能正受到审查</value>
+  </data>
+  <data name="NetworkCheck_WarningMessage" xml:space="preserve">
+    <value>我们暂时没有找到可用的连接方案，下载和更新可能会失败。建议开启 VPN 或代理后重新检测。</value>
+  </data>
+  <data name="NetworkCheck_RecheckOk" xml:space="preserve">
+    <value>网络连接正常</value>
+  </data>
+  <data name="NetworkCheck_RecheckFailed" xml:space="preserve">
+    <value>仍然无法连接 GitHub，请检查你的网络连接。</value>
+  </data>
 </root>

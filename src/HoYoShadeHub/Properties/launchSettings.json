@@ -24,6 +24,16 @@
       "commandName": "Project",
       "commandLineArgs": "--network-check-preview=suggest",
       "nativeDebugging": false
+    },
+    "网络检测：无可用方案（全屏步骤）": {
+      "commandName": "Project",
+      "commandLineArgs": "--network-check-preview=unresolved",
+      "nativeDebugging": false
+    },
+    "网络检测：无可用方案（提示条）": {
+      "commandName": "Project",
+      "commandLineArgs": "--network-check-preview=warning",
+      "nativeDebugging": false
     }
   }
 }

@@ -564,6 +564,7 @@ public static class AppConfig
                 // Turned on again on purpose: earlier refusals must not make it look as if the switch did nothing.
                 NetworkCheckPausedUntil = 0;
                 NetworkCheckSuggested = false;
+                NetworkCheckWarningPausedUntil = 0;
             }
         }
     }
@@ -588,6 +589,17 @@ public static class AppConfig
     public static bool NetworkCheckSuggested
     {
         get => GetValue(false);
+        set => SetValue(value);
+    }
+
+
+    /// <summary>
+    /// Unix seconds until which the message "censored, but no working alternative" stays away, because the user closed
+    /// it. The check itself goes on.
+    /// </summary>
+    public static long NetworkCheckWarningPausedUntil
+    {
+        get => GetValue<long>();
         set => SetValue(value);
     }
 

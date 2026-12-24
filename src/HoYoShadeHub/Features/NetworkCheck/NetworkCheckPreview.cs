@@ -21,13 +21,19 @@ internal enum NetworkCheckPreviewMode
 
     /// <summary>The dialog that suggests DoH + ECH.</summary>
     Suggest,
+
+    /// <summary>The first setup page, when no working alternative was found.</summary>
+    Unresolved,
+
+    /// <summary>The message for the same case after first setup.</summary>
+    Warning,
 }
 
 
 /// <summary>
 /// Debug builds only: shows the screens of <see cref="NetworkCheckService"/> on any network, to work on their text and
-/// layout. Started with <c>--network-check-preview=setup|checking|enabled|suggest</c>, see launchSettings.json.
-/// Nothing is checked and the buttons change no settings.
+/// layout. Started with <c>--network-check-preview=setup|checking|enabled|suggest|unresolved|warning</c>, see
+/// launchSettings.json. Nothing is checked and the buttons change no settings, except in the network settings dialog.
 /// </summary>
 internal static class NetworkCheckPreview
 {
@@ -51,8 +57,20 @@ internal static class NetworkCheckPreview
         {
             return new TaskCompletionSource<NetworkInterferenceResult>().Task;
         }
+        if (Mode is NetworkCheckPreviewMode.Unresolved or NetworkCheckPreviewMode.Warning)
+        {
+            return Task.FromResult(new NetworkInterferenceResult(NetworkInterferenceAction.Unresolved, null));
+        }
         var action = Mode is NetworkCheckPreviewMode.Suggest ? NetworkInterferenceAction.Suggest : NetworkInterferenceAction.Switch;
         return Task.FromResult(new NetworkInterferenceResult(action, Provider));
+    }
+
+
+    /// <summary>The same result again, after about the time a real check takes.</summary>
+    public static async Task<NetworkInterferenceResult> RecheckAsync()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        return await GetResultAsync();
     }
 
 

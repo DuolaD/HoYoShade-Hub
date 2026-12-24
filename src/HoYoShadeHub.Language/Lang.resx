@@ -2515,4 +2515,28 @@ Log directory: {0}</value>
   <data name="NetworkCheck_SwitchDescription" xml:space="preserve">
     <value>When on, your network environment is checked automatically. You are alerted if your network is censored, and the app tries to find another way to connect that works.</value>
   </data>
+  <data name="NetworkCheck_SetupUnresolvedMessage" xml:space="preserve">
+    <value>Your network may be censored, and we have not found a way to connect that works yet.</value>
+  </data>
+  <data name="NetworkCheck_SetupUnresolvedAdvice" xml:space="preserve">
+    <value>We suggest turning on a VPN or proxy, then checking again. You can also continue, but downloads and updates may fail.</value>
+  </data>
+  <data name="NetworkCheck_Recheck" xml:space="preserve">
+    <value>Check again</value>
+  </data>
+  <data name="NetworkCheck_ContinueAnyway" xml:space="preserve">
+    <value>Continue anyway</value>
+  </data>
+  <data name="NetworkCheck_WarningTitle" xml:space="preserve">
+    <value>Your network may be censored</value>
+  </data>
+  <data name="NetworkCheck_WarningMessage" xml:space="preserve">
+    <value>We have not found a way to connect that works yet, so downloads and updates may fail. We suggest turning on a VPN or proxy, then checking again.</value>
+  </data>
+  <data name="NetworkCheck_RecheckOk" xml:space="preserve">
+    <value>Your network connection works</value>
+  </data>
+  <data name="NetworkCheck_RecheckFailed" xml:space="preserve">
+    <value>GitHub still cannot be reached. Please check your network connection.</value>
+  </data>
 </root>

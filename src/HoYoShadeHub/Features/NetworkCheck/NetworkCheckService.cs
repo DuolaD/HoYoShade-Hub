@@ -22,6 +22,7 @@ namespace HoYoShadeHub.Features.NetworkCheck;
 /// of the steps, with DoH + ECH selected.</item>
 /// <item>Later, confirmed problem: DoH + ECH is turned on and saved; the message only offers to undo it.</item>
 /// <item>Later, possible problem: suggested in a dialog, once.</item>
+/// <item>Censored, but DoH + ECH does not help: the user is only told, on the setup page or in a message.</item>
 /// </list>
 /// </summary>
 internal static class NetworkCheckService
@@ -68,22 +69,36 @@ internal static class NetworkCheckService
         try
         {
             var result = await GetResultAsync();
-            if (result.Provider is not { } provider)
+            if (result.Action is NetworkInterferenceAction.Unresolved)
             {
-                return;
+                ShowWarningUnlessPaused(window);
             }
-            if (result.Action is NetworkInterferenceAction.Switch)
+            else if (result.Action is NetworkInterferenceAction.Switch || !AppConfig.NetworkCheckSuggested)
             {
-                EnableWithUndo(provider);
-            }
-            else if (!AppConfig.NetworkCheckSuggested)
-            {
-                await ShowSuggestionAsync(window, provider);
+                await OfferAsync(window, result);
             }
         }
         catch (Exception ex)
         {
             Log.Warning(ex, "Network check: showing the result failed");
+        }
+    }
+
+
+    /// <summary>Turns DoH + ECH on or suggests it, whichever <paramref name="result"/> says.</summary>
+    private static async Task OfferAsync(MainWindow window, NetworkInterferenceResult result)
+    {
+        if (result.Provider is not { } provider)
+        {
+            return;
+        }
+        if (result.Action is NetworkInterferenceAction.Switch)
+        {
+            EnableWithUndo(provider);
+        }
+        else
+        {
+            await ShowSuggestionAsync(window, provider);
         }
     }
 
@@ -108,6 +123,10 @@ internal static class NetworkCheckService
             {
                 await ShowSuggestionAsync(window, NetworkCheckPreview.Provider);
             }
+            else if (NetworkCheckPreview.Mode is NetworkCheckPreviewMode.Warning)
+            {
+                ShowWarning(window);
+            }
         }
         catch (Exception ex)
         {
@@ -125,7 +144,7 @@ internal static class NetworkCheckService
 
 
     /// <summary>
-    /// First setup: called when the user leaves the welcome page, once the settings are saved. The next pages ask for
+    /// Starts a new check now, unless one is running. First setup: called when the user leaves the welcome page, once the settings are saved. The next pages ask for
     /// the result.
     /// </summary>
     public static void StartForSetup()
@@ -143,6 +162,21 @@ internal static class NetworkCheckService
         // The switch may have been turned off and on again on the welcome page.
         _cancellation = new();
         _checkTask = CheckAsync(TimeSpan.Zero, _cancellation.Token);
+    }
+
+
+    /// <summary>Checks again because the user asked for it, for example after turning a VPN on.</summary>
+    public static Task<NetworkInterferenceResult> RecheckAsync()
+    {
+#if DEBUG
+        if (NetworkCheckPreview.IsActive)
+        {
+            _checkTask = NetworkCheckPreview.RecheckAsync();
+            return GetResultAsync();
+        }
+#endif
+        StartForSetup();
+        return GetResultAsync();
     }
 
 
@@ -214,11 +248,14 @@ internal static class NetworkCheckService
     {
         var result = GetResultAsync();
         await Task.WhenAny(result, Task.Delay(WelcomePageWait));
-        return !App.IsExiting && (!result.IsCompleted || (await result).Provider is not null);
+        return !App.IsExiting && (!result.IsCompleted || (await result).Action is not NetworkInterferenceAction.None);
     }
 
 
-    /// <summary>The user did not wait for the check on the setup page: still fix a confirmed problem when it ends.</summary>
+    /// <summary>
+    /// The user did not wait for the check on the setup page: still fix a confirmed problem, or tell about one that
+    /// cannot be fixed, when it ends.
+    /// </summary>
     public static async void ContinueInBackground()
     {
         try
@@ -227,6 +264,10 @@ internal static class NetworkCheckService
             if (result is { Action: NetworkInterferenceAction.Switch, Provider: { } provider })
             {
                 EnableWithUndo(provider);
+            }
+            else if (result.Action is NetworkInterferenceAction.Unresolved)
+            {
+                ShowWarningUnlessPaused(MainWindow.Current);
             }
         }
         catch (Exception ex)
@@ -329,6 +370,111 @@ internal static class NetworkCheckService
             AppConfig.NetworkCheckSuggested = true;
         }
         await answer;
+    }
+
+
+    private static void ShowWarningUnlessPaused(MainWindow window)
+    {
+        if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= AppConfig.NetworkCheckWarningPausedUntil)
+        {
+            ShowWarning(window);
+        }
+    }
+
+
+    /// <summary>
+    /// Says that the network is likely censored and that no working alternative was found. Stays until it is closed,
+    /// which keeps it away for 30 days.
+    /// </summary>
+    private static void ShowWarning(MainWindow window)
+    {
+        var infoBar = new InfoBar
+        {
+            Severity = InfoBarSeverity.Warning,
+            Title = Lang.NetworkCheck_WarningTitle,
+            Message = Lang.NetworkCheck_WarningMessage,
+        };
+        var recheck = new Button { Content = Lang.NetworkCheck_Recheck };
+        var settings = new Button { Content = Lang.WelcomeView_NetworkSettingsButton };
+        infoBar.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(0, 0, 0, 12),
+            Children = { recheck, settings },
+        };
+        infoBar.CloseButtonClick += (_, _) =>
+        {
+#if DEBUG
+            if (NetworkCheckPreview.IsActive)
+            {
+                return;
+            }
+#endif
+            AppConfig.NetworkCheckWarningPausedUntil = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+        };
+        recheck.Click += async (_, _) =>
+        {
+            recheck.IsEnabled = false;
+            recheck.Content = Lang.NetworkCheck_Checking;
+            try
+            {
+                var result = await RecheckAsync();
+                if (App.IsExiting)
+                {
+                    return;
+                }
+                bool wasClosed = !infoBar.IsOpen;
+                if (result.Action is NetworkInterferenceAction.Unresolved)
+                {
+                    // Nothing changed: the same message stays, unless the user closed it meanwhile.
+                    return;
+                }
+                infoBar.IsOpen = false;
+                if (result.Action is not NetworkInterferenceAction.None)
+                {
+                    await OfferAsync(window, result);
+                }
+                else if (!wasClosed && ShouldRun())
+                {
+                    if (result.IsGitHubReachable)
+                    {
+                        InAppToast.MainWindow?.Success(Lang.NetworkCheck_RecheckOk);
+                    }
+                    else
+                    {
+                        InAppToast.MainWindow?.Warning(Lang.NetworkCheck_RecheckFailed);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Network check: checking again failed");
+            }
+            finally
+            {
+                recheck.Content = Lang.NetworkCheck_Recheck;
+                recheck.IsEnabled = true;
+            }
+        };
+        settings.Click += async (_, _) =>
+        {
+            try
+            {
+                await new NetworkSettingDialog { XamlRoot = window.Content.XamlRoot }.ShowAsync();
+                if (AppConfig.EnableDoh || !AppConfig.NetworkCheckEnabled)
+                {
+                    // The user took care of it.
+                    infoBar.IsOpen = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                // Another dialog is open.
+                Log.Warning(ex, "Network check: opening the network settings failed");
+            }
+        };
+        InAppToast.MainWindow?.Show(infoBar);
     }
 
 

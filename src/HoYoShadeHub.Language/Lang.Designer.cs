@@ -7169,5 +7169,45 @@ namespace HoYoShadeHub.Language {
                 return ResourceManager.GetString("NetworkCheck_SwitchDescription", resourceCulture);
             }
         }
+        public static string NetworkCheck_SetupUnresolvedMessage {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SetupUnresolvedMessage", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_SetupUnresolvedAdvice {
+            get {
+                return ResourceManager.GetString("NetworkCheck_SetupUnresolvedAdvice", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_Recheck {
+            get {
+                return ResourceManager.GetString("NetworkCheck_Recheck", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_ContinueAnyway {
+            get {
+                return ResourceManager.GetString("NetworkCheck_ContinueAnyway", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_WarningTitle {
+            get {
+                return ResourceManager.GetString("NetworkCheck_WarningTitle", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_WarningMessage {
+            get {
+                return ResourceManager.GetString("NetworkCheck_WarningMessage", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_RecheckOk {
+            get {
+                return ResourceManager.GetString("NetworkCheck_RecheckOk", resourceCulture);
+            }
+        }
+        public static string NetworkCheck_RecheckFailed {
+            get {
+                return ResourceManager.GetString("NetworkCheck_RecheckFailed", resourceCulture);
+            }
+        }
     }
 }
