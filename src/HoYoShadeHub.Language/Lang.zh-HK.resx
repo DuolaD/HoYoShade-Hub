@@ -2472,7 +2472,7 @@ Delete 咗之後，你需要重新掃 QR Code 登入嗶哩嗶哩帳號。</value
     <value>。</value>
   </data>
   <data name="NetworkCheck_SuggestTitle" xml:space="preserve">
-    <value>讓網絡連線更穩定？</value>
+    <value>你的網絡可能正受到審查</value>
   </data>
   <data name="NetworkCheck_Enable" xml:space="preserve">
     <value>一鍵啟用</value>
@@ -2481,7 +2481,7 @@ Delete 咗之後，你需要重新掃 QR Code 登入嗶哩嗶哩帳號。</value
     <value>不用了</value>
   </data>
   <data name="NetworkCheck_SuggestMessage" xml:space="preserve">
-    <value>在你目前的網絡下，本程式需要的部分服務可能連線不穩定。啟用加密 DNS 與加密連線（DoH + ECH）可以改善這個問題。</value>
+    <value>但我們可以解決這個問題：啟用加密 DNS 與加密連線（DoH + ECH）。</value>
   </data>
   <data name="NetworkCheck_Notice" xml:space="preserve">
     <value>僅對本程式生效，不影響系統和其他程式。啟用後，本程式的網域查詢會傳送給所用的 DNS 提供商。你可以隨時在設定中更改。</value>
@@ -2490,7 +2490,7 @@ Delete 咗之後，你需要重新掃 QR Code 登入嗶哩嗶哩帳號。</value
     <value>已改善網絡連線</value>
   </data>
   <data name="NetworkCheck_EnabledMessageFormat" xml:space="preserve">
-    <value>偵測到網絡連線異常，已啟用加密 DNS 與加密連線（DoH + ECH）。本程式的網域查詢現在會傳送給 DNS 提供商（目前：{0}），不影響其他程式。</value>
+    <value>你的網絡可能正受到審查，已自動啟用加密 DNS 與加密連線（DoH + ECH）。本程式的網域查詢現在會傳送給 DNS 提供商（目前：{0}），不影響其他程式。</value>
   </data>
   <data name="NetworkCheck_Undo" xml:space="preserve">
     <value>復原</value>

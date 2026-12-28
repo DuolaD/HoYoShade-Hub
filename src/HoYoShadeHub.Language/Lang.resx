@@ -2456,7 +2456,7 @@ Log directory: {0}</value>
   </data>
 <data name="ExMBlenderRepairTool_NoConfigFileFound" xml:space="preserve"><value>No config file found in the selected game plugin(s).</value></data><data name="ExMBlenderRepairTool_NoCookieFileFound" xml:space="preserve"><value>No cookies.json file found in the selected game plugin(s).</value></data><data name="ExMBlenderRepairTool_PartialSuccessDeleted" xml:space="preserve"><value>Successfully deleted {0} file(s)</value></data><data name="ExMBlenderRepairTool_PartialSuccessNotFound" xml:space="preserve"><value>, {0} file(s) not found</value></data><data name="ExMBlenderRepairTool_PartialSuccessFailed" xml:space="preserve"><value>, {0} file(s) failed to delete</value></data><data name="ExMBlenderRepairTool_PartialSuccessPeriod" xml:space="preserve"><value>.</value></data>
   <data name="NetworkCheck_SuggestTitle" xml:space="preserve">
-    <value>Make your connection more reliable?</value>
+    <value>Your network may be censored</value>
   </data>
   <data name="NetworkCheck_Enable" xml:space="preserve">
     <value>Turn on</value>
@@ -2465,7 +2465,7 @@ Log directory: {0}</value>
     <value>No thanks</value>
   </data>
   <data name="NetworkCheck_SuggestMessage" xml:space="preserve">
-    <value>Some services this app needs may be unstable on your network. Turning on encrypted DNS and encrypted connections (DoH + ECH) can help.</value>
+    <value>But we can fix that: turn on encrypted DNS and encrypted connections (DoH + ECH).</value>
   </data>
   <data name="NetworkCheck_Notice" xml:space="preserve">
     <value>Only affects this app, not your system or other programs. This app's domain lookups will be sent to the DNS provider in use. You can change it at any time in Settings.</value>
@@ -2474,7 +2474,7 @@ Log directory: {0}</value>
     <value>Connection problem fixed</value>
   </data>
   <data name="NetworkCheck_EnabledMessageFormat" xml:space="preserve">
-    <value>Your network was blocking services this app needs, so encrypted DNS and encrypted connections (DoH + ECH) were turned on. This app's domain lookups are now sent to a DNS provider (currently {0}). Other programs are not affected.</value>
+    <value>Your network may be censored, so encrypted DNS and encrypted connections (DoH + ECH) were turned on. This app's domain lookups are now sent to a DNS provider (currently {0}). Other programs are not affected.</value>
   </data>
   <data name="NetworkCheck_Undo" xml:space="preserve">
     <value>Undo</value>

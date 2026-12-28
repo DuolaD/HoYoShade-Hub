@@ -2461,7 +2461,7 @@
     <value>。</value>
   </data>
   <data name="NetworkCheck_SuggestTitle" xml:space="preserve">
-    <value>让网络连接更稳定？</value>
+    <value>你的网络可能正受到审查</value>
   </data>
   <data name="NetworkCheck_Enable" xml:space="preserve">
     <value>一键启用</value>
@@ -2470,7 +2470,7 @@
     <value>不用了</value>
   </data>
   <data name="NetworkCheck_SuggestMessage" xml:space="preserve">
-    <value>在你当前的网络下，本程序需要的部分服务可能连接不稳定。启用加密 DNS 与加密连接（DoH + ECH）可以改善这个问题。</value>
+    <value>但我们可以解决这个问题：启用加密 DNS 与加密连接（DoH + ECH）。</value>
   </data>
   <data name="NetworkCheck_Notice" xml:space="preserve">
     <value>仅对本程序生效，不影响系统和其它程序。启用后，本程序的域名查询会发送给所用的 DNS 提供商。你可以随时在设置中更改。</value>
@@ -2479,7 +2479,7 @@
     <value>已改善网络连接</value>
   </data>
   <data name="NetworkCheck_EnabledMessageFormat" xml:space="preserve">
-    <value>检测到网络连接异常，已启用加密 DNS 与加密连接（DoH + ECH）。本程序的域名查询现在会发送给 DNS 提供商（当前：{0}），不影响其它程序。</value>
+    <value>你的网络可能正受到审查，已自动启用加密 DNS 与加密连接（DoH + ECH）。本程序的域名查询现在会发送给 DNS 提供商（当前：{0}），不影响其它程序。</value>
   </data>
   <data name="NetworkCheck_Undo" xml:space="preserve">
     <value>撤销</value>
