@@ -7,16 +7,19 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using HoYoShadeHub.Core;
 using HoYoShadeHub.Core.Networking;
+using HoYoShadeHub.Features.NetworkCheck;
 using HoYoShadeHub.Features.Setting;
 using HoYoShadeHub.Frameworks;
 using HoYoShadeHub.Helpers;
 using HoYoShadeHub.Language;
 using HoYoShadeHub.Models;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Vanara.PInvoke;
 using Windows.System;
@@ -468,6 +471,46 @@ public sealed partial class DiagnosticToolWindow : WindowEx
         set => SetProperty(ref _networkConclusionBrush, value);
     }
 
+    private List<NetworkCheckRow> _networkCheckRows = [];
+    public List<NetworkCheckRow> NetworkCheckRows
+    {
+        get => _networkCheckRows;
+        set => SetProperty(ref _networkCheckRows, value);
+    }
+
+    private string _networkCheckConclusionText = "-";
+    public string NetworkCheckConclusionText
+    {
+        get => _networkCheckConclusionText;
+        set => SetProperty(ref _networkCheckConclusionText, value);
+    }
+
+    private SolidColorBrush _networkCheckConclusionBrush = new(Microsoft.UI.Colors.Gray);
+    public SolidColorBrush NetworkCheckConclusionBrush
+    {
+        get => _networkCheckConclusionBrush;
+        set => SetProperty(ref _networkCheckConclusionBrush, value);
+    }
+
+    private bool _isCheckingCensorship;
+    public bool IsCheckingCensorship
+    {
+        get => _isCheckingCensorship;
+        set
+        {
+            if (SetProperty(ref _isCheckingCensorship, value))
+            {
+                OnPropertyChanged(nameof(IsNotCheckingCensorship));
+                OnPropertyChanged(nameof(CheckingCensorshipVisibility));
+            }
+        }
+    }
+    public bool IsNotCheckingCensorship => !IsCheckingCensorship;
+    public Visibility CheckingCensorshipVisibility => IsCheckingCensorship ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Stops a check started here when the window is closed.</summary>
+    private readonly CancellationTokenSource _closed = new();
+
     private bool _isRetestingDoh;
     public bool IsRetestingDoh
     {
@@ -556,7 +599,11 @@ public sealed partial class DiagnosticToolWindow : WindowEx
         InitializeDohProviders();
         InitializeWindow();
         WeakReferenceMessenger.Default.Register<LanguageChangedMessage>(this, (_, _) => OnLanguageChanged());
-        Closed += (_, _) => WeakReferenceMessenger.Default.Unregister<LanguageChangedMessage>(this);
+        Closed += (_, _) =>
+        {
+            WeakReferenceMessenger.Default.Unregister<LanguageChangedMessage>(this);
+            _closed.Cancel();
+        };
         _ = UpdateDohLatenciesAsync();
     }
 
@@ -645,6 +692,8 @@ public sealed partial class DiagnosticToolWindow : WindowEx
             UpdateCardDisplaysAfterReportLoaded(report);
 
             ReportText = DiagnosticService.ToFormattedText(report, MaskIpAddress);
+
+            ShowRunningCensorshipCheck();
         }
         catch (Exception ex)
         {
@@ -807,6 +856,7 @@ public sealed partial class DiagnosticToolWindow : WindowEx
 
         // Network card summaries
         UpdateNetworkCardDisplays(report.Network);
+        UpdateNetworkCheckDisplays(report.NetworkCheck);
     }
 
     private void Button_CopyReport_Click(object sender, RoutedEventArgs e)
@@ -986,6 +1036,63 @@ public sealed partial class DiagnosticToolWindow : WindowEx
         }
     }
 
+    private void UpdateNetworkCheckDisplays(NetworkCheckDiagnosticInfo? check)
+    {
+        if (check is null)
+        {
+            return;
+        }
+        NetworkCheckRows = check.GetRows();
+        NetworkCheckConclusionText = check.GetConclusion();
+        NetworkCheckConclusionBrush = new SolidColorBrush(check.Report?.Outcome switch
+        {
+            null => Microsoft.UI.Colors.Gray,
+            NetworkInterferenceOutcome.ScoreTooLow or NetworkInterferenceOutcome.DohNotUsable => Windows.UI.Color.FromArgb(255, 16, 185, 129),
+            NetworkInterferenceOutcome.Suggest or NetworkInterferenceOutcome.Switch => Windows.UI.Color.FromArgb(255, 245, 158, 11),
+            _ => Windows.UI.Color.FromArgb(255, 239, 68, 68),
+        });
+    }
+
+    private async void Button_CheckCensorship_Click(object sender, RoutedEventArgs e)
+    {
+        await CheckCensorshipAsync();
+    }
+
+    /// <summary>If the check that started with the app is still running, shows its result once it ends.</summary>
+    private void ShowRunningCensorshipCheck()
+    {
+        if (EnableNetworkInfo && NetworkCheckService.IsRunning)
+        {
+            _ = CheckCensorshipAsync();
+        }
+    }
+
+    /// <summary>Runs the network censorship check, or waits for the one that is running. Never throws.</summary>
+    private async Task CheckCensorshipAsync()
+    {
+        if (IsCheckingCensorship || _currentReport == null) return;
+        try
+        {
+            IsCheckingCensorship = true;
+            await NetworkCheckService.DiagnoseAsync(_closed.Token);
+            _currentReport.NetworkCheck = NetworkCheckDiagnosticInfo.Create();
+            UpdateNetworkCheckDisplays(_currentReport.NetworkCheck);
+            ReportText = DiagnosticService.ToFormattedText(_currentReport, MaskIpAddress);
+        }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to run the network censorship check");
+            ShowStatus(InfoBarSeverity.Error, string.Format(Lang.DiagnosticTool_NetworkProbeFailed, ex.Message));
+        }
+        finally
+        {
+            IsCheckingCensorship = false;
+        }
+    }
+
     private bool _suppressMaskToggledEvent;
     private bool _isShowingUnmaskDialog;
 
@@ -1155,8 +1262,11 @@ public sealed partial class DiagnosticToolWindow : WindowEx
             var netInfo = await DiagnosticService.CollectNetworkDiagnosticInfoAsync();
             netInfo.IsEnabled = true;
             _currentReport.Network = netInfo;
+            _currentReport.NetworkCheck = NetworkCheckDiagnosticInfo.Create();
             UpdateNetworkCardDisplays(netInfo);
+            UpdateNetworkCheckDisplays(_currentReport.NetworkCheck);
             ReportText = DiagnosticService.ToFormattedText(_currentReport, MaskIpAddress);
+            ShowRunningCensorshipCheck();
         }
         catch (Exception ex)
         {

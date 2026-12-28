@@ -2539,4 +2539,121 @@ Log directory: {0}</value>
   <data name="NetworkCheck_RecheckFailed" xml:space="preserve">
     <value>GitHub still cannot be reached. Please check your network connection.</value>
   </data>
+  <data name="DiagnosticTool_NetCheck_Section" xml:space="preserve">
+    <value>Network censorship check</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_RunNow" xml:space="preserve">
+    <value>Check now</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_RunNowTip" xml:space="preserve">
+    <value>Only checks: no setting is changed and no message is shown.</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusOn" xml:space="preserve">
+    <value>On, checks at every start</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusOff" xml:space="preserve">
+    <value>Off, does not check at start</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusDoh" xml:space="preserve">
+    <value>DoH is on, does not check at start</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusPausedFormat" xml:space="preserve">
+    <value>Turned down by you, does not check before {0}</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusSuggested" xml:space="preserve">
+    <value>The dialog that suggests DoH + ECH was already shown and will not be shown again</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusWarningPausedFormat" xml:space="preserve">
+    <value>The message that no working connection was found stays away until {0}</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Time" xml:space="preserve">
+    <value>Checked at</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_TimeAutoFormat" xml:space="preserve">
+    <value>{0} (automatic)</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_TimeManualFormat" xml:space="preserve">
+    <value>{0} (started by you)</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_TimeZone" xml:space="preserve">
+    <value>Time zone / region</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ExitRegion" xml:space="preserve">
+    <value>Exit region</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ExitDiffersFormat" xml:space="preserve">
+    <value>{0} (does not match the time zone, likely a proxy or VPN)</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Proxy" xml:space="preserve">
+    <value>Proxy</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ProxyFormat" xml:space="preserve">
+    <value>System proxy: {0}, local redirect (TUN / hosts): {1}</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Yes" xml:space="preserve">
+    <value>yes</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_No" xml:space="preserve">
+    <value>no</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Unknown" xml:space="preserve">
+    <value>Unknown</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_GitHub" xml:space="preserve">
+    <value>GitHub without DoH</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Dns" xml:space="preserve">
+    <value>GitHub DNS answer</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DnsGenuine" xml:space="preserve">
+    <value>Correct</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DnsTampered" xml:space="preserve">
+    <value>Tampered with</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DnsUnknown" xml:space="preserve">
+    <value>Not checked, or no conclusion</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Score" xml:space="preserve">
+    <value>Total score</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ScoreFormat" xml:space="preserve">
+    <value>From {0}: suggest DoH + ECH, from {1}: turn it on</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DohTest" xml:space="preserve">
+    <value>GitHub with DoH + ECH</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_NotTested" xml:space="preserve">
+    <value>Not tested</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_NoProvider" xml:space="preserve">
+    <value>No DoH provider is usable on this network</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Conclusion" xml:space="preserve">
+    <value>Result</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_NotRun" xml:space="preserve">
+    <value>No check has finished since the app started. Click "Check now" to see the score.</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_LowFormat" xml:space="preserve">
+    <value>Below {0}: no message</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DohNotUsable" xml:space="preserve">
+    <value>GitHub works, but not with DoH + ECH: no message</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Offline" xml:space="preserve">
+    <value>No internet access, this is not censorship: no message</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Suggest" xml:space="preserve">
+    <value>Possibly censored: suggest DoH + ECH</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Switch" xml:space="preserve">
+    <value>Most likely censored: turn DoH + ECH on</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Unresolved" xml:space="preserve">
+    <value>Possibly censored, and DoH + ECH does not help: tell that no working connection was found</value>
+  </data>
 </root>

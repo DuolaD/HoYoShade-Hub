@@ -2555,4 +2555,121 @@ Delete 咗之後，你需要重新掃 QR Code 登入嗶哩嗶哩帳號。</value
   <data name="NetworkCheck_RecheckFailed" xml:space="preserve">
     <value>仍然無法連線至 GitHub，請檢查你的網絡連線。</value>
   </data>
+  <data name="DiagnosticTool_NetCheck_Section" xml:space="preserve">
+    <value>網絡審查偵測</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_RunNow" xml:space="preserve">
+    <value>立即偵測</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_RunNowTip" xml:space="preserve">
+    <value>只偵測，不會更改設定，也不會彈出提醒。</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Status" xml:space="preserve">
+    <value>偵測狀態</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusOn" xml:space="preserve">
+    <value>已啟用，每次啟動時自動偵測</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusOff" xml:space="preserve">
+    <value>已關閉，啟動時不偵測</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusDoh" xml:space="preserve">
+    <value>DoH 已開啟，啟動時不偵測</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusPausedFormat" xml:space="preserve">
+    <value>你拒絕過啟用，{0} 之前不偵測</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusSuggested" xml:space="preserve">
+    <value>建議啟用的對話框已顯示過，不會再顯示</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusWarningPausedFormat" xml:space="preserve">
+    <value>「沒有可用方案」的提示列在 {0} 之前不顯示</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Time" xml:space="preserve">
+    <value>偵測時間</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_TimeAutoFormat" xml:space="preserve">
+    <value>{0}（自動偵測）</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_TimeManualFormat" xml:space="preserve">
+    <value>{0}（手動偵測）</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_TimeZone" xml:space="preserve">
+    <value>時區 / 系統地區</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ExitRegion" xml:space="preserve">
+    <value>出口地區</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ExitDiffersFormat" xml:space="preserve">
+    <value>{0}（與時區所在地區不一致，可能在用代理或 VPN）</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Proxy" xml:space="preserve">
+    <value>代理</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ProxyFormat" xml:space="preserve">
+    <value>系統代理：{0}，本機重新導向（TUN / hosts）：{1}</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Yes" xml:space="preserve">
+    <value>有</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_No" xml:space="preserve">
+    <value>無</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Unknown" xml:space="preserve">
+    <value>未知</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_GitHub" xml:space="preserve">
+    <value>GitHub 直接存取</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Dns" xml:space="preserve">
+    <value>GitHub DNS 解析</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DnsGenuine" xml:space="preserve">
+    <value>正常</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DnsTampered" xml:space="preserve">
+    <value>被竄改</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DnsUnknown" xml:space="preserve">
+    <value>未檢查或無法判斷</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Score" xml:space="preserve">
+    <value>總分</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ScoreFormat" xml:space="preserve">
+    <value>{0} 分起建議啟用 DoH + ECH，{1} 分起自動啟用</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DohTest" xml:space="preserve">
+    <value>DoH + ECH 存取 GitHub</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_NotTested" xml:space="preserve">
+    <value>未測試</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_NoProvider" xml:space="preserve">
+    <value>沒有可用的 DoH 提供商</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Conclusion" xml:space="preserve">
+    <value>偵測結論</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_NotRun" xml:space="preserve">
+    <value>本次啟動後還沒有完成過偵測。點擊「立即偵測」查看得分。</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_LowFormat" xml:space="preserve">
+    <value>低於 {0} 分，不提醒</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DohNotUsable" xml:space="preserve">
+    <value>GitHub 可以直接存取，但啟用 DoH + ECH 後不行，不提醒</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Offline" xml:space="preserve">
+    <value>沒有連上網絡，不算審查，不提醒</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Suggest" xml:space="preserve">
+    <value>可能受到審查，建議啟用 DoH + ECH</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Switch" xml:space="preserve">
+    <value>基本確定受到審查，自動啟用 DoH + ECH</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Unresolved" xml:space="preserve">
+    <value>可能受到審查，但 DoH + ECH 無效，提示沒有可用方案</value>
+  </data>
 </root>

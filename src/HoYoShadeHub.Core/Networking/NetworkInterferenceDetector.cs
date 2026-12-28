@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
+using System.Text.Json.Serialization;
 
 namespace HoYoShadeHub.Core.Networking;
 
@@ -19,6 +20,7 @@ public enum NetworkInterferenceAction
 }
 
 
+[JsonConverter(typeof(JsonStringEnumConverter<DnsCheckResult>))]
 public enum DnsCheckResult
 {
     /// <summary>Not checked (the site was reachable, or a proxy resolves names) or no conclusion.</summary>
@@ -58,8 +60,73 @@ public sealed record NetworkInterferenceSignals
 }
 
 
-/// <param name="Reasons">The parts of <paramref name="Score"/>, for the log.</param>
-public sealed record NetworkInterferenceScore(int Score, NetworkInterferenceAction Action, IReadOnlyList<string> Reasons);
+[JsonConverter(typeof(JsonStringEnumConverter<NetworkInterferenceReasonKind>))]
+public enum NetworkInterferenceReasonKind
+{
+    TimeZone,
+    SharedTimeZone,
+    ExitRegionUnknown,
+    ExitRegion,
+    ExitRegionDiffers,
+    GitHubThroughProxy,
+    SystemProxy,
+    GitHubUnreachable,
+    GitHubDnsTampered,
+}
+
+
+/// <summary>One part of the score.</summary>
+public sealed record NetworkInterferenceReason(NetworkInterferenceReasonKind Kind, int Points);
+
+
+/// <param name="Reasons">The parts of <paramref name="Score"/>, for the log and the diagnostic tool.</param>
+public sealed record NetworkInterferenceScore(int Score, NetworkInterferenceAction Action, IReadOnlyList<NetworkInterferenceReason> Reasons);
+
+
+[JsonConverter(typeof(JsonStringEnumConverter<NetworkInterferenceOutcome>))]
+public enum NetworkInterferenceOutcome
+{
+    /// <summary>Below <see cref="NetworkInterferenceDetector.SuggestScore"/>.</summary>
+    ScoreTooLow,
+
+    /// <summary>The score is high enough, but GitHub works and DoH + ECH does not.</summary>
+    DohNotUsable,
+
+    /// <summary>The score is high enough, but only because there is no internet access.</summary>
+    Offline,
+
+    Suggest,
+
+    Switch,
+
+    Unresolved,
+}
+
+
+/// <summary>Whether DoH + ECH with <paramref name="Provider"/> reached GitHub.</summary>
+public sealed record NetworkInterferenceProviderTest(
+    [property: JsonConverter(typeof(JsonStringEnumConverter<DohProvider>))] DohProvider Provider, bool Works);
+
+
+/// <summary>How a check came to its result, for the diagnostic tool. Holds no address.</summary>
+public sealed record NetworkInterferenceReport
+{
+    public DateTimeOffset CheckedAt { get; init; }
+
+    public required NetworkInterferenceSignals Signals { get; init; }
+
+    public int Score { get; init; }
+
+    public IReadOnlyList<NetworkInterferenceReason> Reasons { get; init; } = [];
+
+    /// <summary>Each GitHub host, and whether it answered over the normal connection.</summary>
+    public IReadOnlyDictionary<string, bool> GitHubHosts { get; init; } = new Dictionary<string, bool>();
+
+    /// <summary>Empty if the score did not call for it, or no provider qualified.</summary>
+    public IReadOnlyList<NetworkInterferenceProviderTest> ProviderTests { get; init; } = [];
+
+    public NetworkInterferenceOutcome Outcome { get; init; }
+}
 
 
 /// <param name="Provider">
@@ -72,6 +139,9 @@ public sealed record NetworkInterferenceResult(NetworkInterferenceAction Action,
 
     /// <summary>Every GitHub site answered over the normal connection. False too if the check did not run.</summary>
     public bool IsGitHubReachable { get; init; }
+
+    /// <summary>Null if the check did not run.</summary>
+    public NetworkInterferenceReport? Report { get; init; }
 }
 
 
@@ -140,11 +210,37 @@ public static class NetworkInterferenceDetector
             IsGitHubReachable = reachable.All(x => x),
         };
 
+        var tests = new List<NetworkInterferenceProviderTest>();
+        NetworkInterferenceResult Finish(NetworkInterferenceScore score, NetworkInterferenceOutcome outcome, string conclusion, DohProvider? provider = null)
+        {
+            WriteResult(signals, score, conclusion);
+            var action = outcome switch
+            {
+                NetworkInterferenceOutcome.Suggest => NetworkInterferenceAction.Suggest,
+                NetworkInterferenceOutcome.Switch => NetworkInterferenceAction.Switch,
+                NetworkInterferenceOutcome.Unresolved => NetworkInterferenceAction.Unresolved,
+                _ => NetworkInterferenceAction.None,
+            };
+            return new(action, provider)
+            {
+                IsGitHubReachable = signals.IsGitHubReachable,
+                Report = new()
+                {
+                    CheckedAt = DateTimeOffset.Now,
+                    Signals = signals,
+                    Score = score.Score,
+                    Reasons = score.Reasons,
+                    GitHubHosts = GitHubUrls.Select((url, i) => (new Uri(url).Host, reachable[i])).ToDictionary(x => x.Host, x => x.Item2),
+                    ProviderTests = tests,
+                    Outcome = outcome,
+                },
+            };
+        }
+
         // Best case for the DNS check: without it there is no need to contact the providers when nothing would come of it.
         if (Evaluate(signals with { GitHubDns = DnsCheckResult.Tampered }).Action is NetworkInterferenceAction.None)
         {
-            WriteResult(signals, Evaluate(signals), "no action");
-            return new(NetworkInterferenceAction.None, null) { IsGitHubReachable = signals.IsGitHubReachable };
+            return Finish(Evaluate(signals), NetworkInterferenceOutcome.ScoreTooLow, "no action");
         }
 
         var refresh = DohAutoSelector.RefreshAsync();
@@ -166,8 +262,7 @@ public static class NetworkInterferenceDetector
         var score = Evaluate(signals);
         if (score.Action is NetworkInterferenceAction.None)
         {
-            WriteResult(signals, score, "no action");
-            return new(NetworkInterferenceAction.None, null) { IsGitHubReachable = signals.IsGitHubReachable };
+            return Finish(score, NetworkInterferenceOutcome.ScoreTooLow, "no action");
         }
 
         // Never offer something that does not work, or does not help, on this network.
@@ -178,17 +273,18 @@ public static class NetworkInterferenceDetector
             using var client = CreateClient(DohService.CreateSocketsHttpHandler(provider, enabled: true, enableEch: true));
             var works = await Task.WhenAll(targets.Select(url => IsReachableAsync(client, url, VerifyTimeout, cancellationToken)));
             // GitHub reachable: nothing may break. GitHub not reachable: at least one blocked site must work now.
-            if (signals.IsGitHubReachable ? works.All(x => x) : works.Any(x => x))
+            bool helps = signals.IsGitHubReachable ? works.All(x => x) : works.Any(x => x);
+            tests.Add(new(provider, helps));
+            if (helps)
             {
-                WriteResult(signals, score, $"{score.Action} with {provider}");
-                return new(score.Action, provider) { IsGitHubReachable = signals.IsGitHubReachable };
+                var outcome = score.Action is NetworkInterferenceAction.Switch ? NetworkInterferenceOutcome.Switch : NetworkInterferenceOutcome.Suggest;
+                return Finish(score, outcome, $"{score.Action} with {provider}", provider);
             }
         }
 
         if (signals.IsGitHubReachable)
         {
-            WriteResult(signals, score, "no action: DoH + ECH does not work on this network, but GitHub does");
-            return new(NetworkInterferenceAction.None, null) { IsGitHubReachable = true };
+            return Finish(score, NetworkInterferenceOutcome.DohNotUsable, "no action: DoH + ECH does not work on this network, but GitHub does");
         }
 
         // Without any internet access GitHub cannot be reached either: that is not censorship.
@@ -197,12 +293,10 @@ public static class NetworkInterferenceDetector
             || await HasInternetAccessAsync(cancellationToken);
         if (!isOnline)
         {
-            WriteResult(signals, score, "no action: no internet access");
-            return NetworkInterferenceResult.None;
+            return Finish(score, NetworkInterferenceOutcome.Offline, "no action: no internet access");
         }
 
-        WriteResult(signals, score, "tell the user: DoH + ECH does not help on this network");
-        return new(NetworkInterferenceAction.Unresolved, null);
+        return Finish(score, NetworkInterferenceOutcome.Unresolved, "tell the user: DoH + ECH does not help on this network");
     }
 
 
@@ -210,53 +304,53 @@ public static class NetworkInterferenceDetector
     public static NetworkInterferenceScore Evaluate(NetworkInterferenceSignals signals)
     {
         int score = 0;
-        var reasons = new List<string>();
-        void Add(int points, string reason)
+        var reasons = new List<NetworkInterferenceReason>();
+        void Add(int points, NetworkInterferenceReasonKind kind)
         {
             score += points;
-            reasons.Add($"{points:+0;-0} {reason}");
+            reasons.Add(new(kind, points));
         }
 
         var region = CensorshipRegions.Locate(signals.TimeZoneId, signals.SystemRegion, out bool isSharedOnly);
         if (region is not null)
         {
-            Add(region.Level is CensorshipLevel.Severe ? 40 : 25, "time zone");
+            Add(region.Level is CensorshipLevel.Severe ? 40 : 25, NetworkInterferenceReasonKind.TimeZone);
         }
         else if (isSharedOnly)
         {
-            Add(10, "shared time zone");
+            Add(10, NetworkInterferenceReasonKind.SharedTimeZone);
         }
 
         var exitLevel = CensorshipRegions.GetLevel(signals.ExitRegion);
         if (string.IsNullOrWhiteSpace(signals.ExitRegion))
         {
-            Add(10, "exit region unknown");
+            Add(10, NetworkInterferenceReasonKind.ExitRegionUnknown);
         }
         else if (exitLevel is not CensorshipLevel.None)
         {
-            Add(exitLevel is CensorshipLevel.Severe ? 30 : 20, "exit region");
+            Add(exitLevel is CensorshipLevel.Severe ? 30 : 20, NetworkInterferenceReasonKind.ExitRegion);
         }
         else if (region is not null)
         {
-            Add(-60, "exit region differs from time zone (proxy or VPN)");
+            Add(-60, NetworkInterferenceReasonKind.ExitRegionDiffers);
         }
 
         if (signals.IsGitHubReachable && (signals.HasSystemProxy || signals.HasLocalRedirect))
         {
             // Split tunneling: only blocked sites go through the proxy, so the exit region still looks local.
-            Add(-60, "GitHub works through a proxy");
+            Add(-60, NetworkInterferenceReasonKind.GitHubThroughProxy);
         }
         else if (signals.HasSystemProxy)
         {
-            Add(-20, "system proxy");
+            Add(-20, NetworkInterferenceReasonKind.SystemProxy);
         }
 
         if (!signals.IsGitHubReachable)
         {
-            Add(25, "GitHub unreachable");
+            Add(25, NetworkInterferenceReasonKind.GitHubUnreachable);
             if (signals.GitHubDns is DnsCheckResult.Tampered)
             {
-                Add(40, "GitHub DNS answer tampered");
+                Add(40, NetworkInterferenceReasonKind.GitHubDnsTampered);
             }
         }
 
@@ -436,11 +530,30 @@ public static class NetworkInterferenceDetector
     private static extern int GetUserDefaultGeoName([Out] char[] geoName, int geoNameCount);
 
 
+    private static string Describe(NetworkInterferenceReason reason)
+    {
+        string text = reason.Kind switch
+        {
+            NetworkInterferenceReasonKind.TimeZone => "time zone",
+            NetworkInterferenceReasonKind.SharedTimeZone => "shared time zone",
+            NetworkInterferenceReasonKind.ExitRegionUnknown => "exit region unknown",
+            NetworkInterferenceReasonKind.ExitRegion => "exit region",
+            NetworkInterferenceReasonKind.ExitRegionDiffers => "exit region differs from time zone (proxy or VPN)",
+            NetworkInterferenceReasonKind.GitHubThroughProxy => "GitHub works through a proxy",
+            NetworkInterferenceReasonKind.SystemProxy => "system proxy",
+            NetworkInterferenceReasonKind.GitHubUnreachable => "GitHub unreachable",
+            NetworkInterferenceReasonKind.GitHubDnsTampered => "GitHub DNS answer tampered",
+            _ => reason.Kind.ToString(),
+        };
+        return $"{reason.Points:+0;-0} {text}";
+    }
+
+
     private static void WriteResult(NetworkInterferenceSignals signals, NetworkInterferenceScore score, string conclusion)
     {
         try
         {
-            Log?.Invoke(false, $"Network check: score {score.Score} ({string.Join(", ", score.Reasons)}), system proxy: {signals.HasSystemProxy}, "
+            Log?.Invoke(false, $"Network check: score {score.Score} ({string.Join(", ", score.Reasons.Select(Describe))}), system proxy: {signals.HasSystemProxy}, "
                 + $"local redirect: {signals.HasLocalRedirect}, GitHub reachable: {signals.IsGitHubReachable}, GitHub DNS: {signals.GitHubDns}. Result: {conclusion}.");
         }
         catch

@@ -33,6 +33,8 @@ public class DiagnosticReport
     public SystemDiagnosticInfo System { get; set; } = new();
     public LauncherDiagnosticInfo Launcher { get; set; } = new();
     public NetworkDiagnosticInfo Network { get; set; } = new();
+    /// <summary>Null while network information is turned off.</summary>
+    public NetworkCheckDiagnosticInfo? NetworkCheck { get; set; }
     public List<GameDiagnosticInfo> Games { get; set; } = [];
     public List<string> RecentLogSnippets { get; set; } = [];
 }
@@ -362,6 +364,7 @@ public static class DiagnosticService
                 {
                     report.Network = await CollectNetworkDiagnosticInfoAsync();
                     report.Network.IsEnabled = true;
+                    report.NetworkCheck = NetworkCheckDiagnosticInfo.Create();
                 }
                 else
                 {
@@ -703,6 +706,16 @@ public static class DiagnosticService
             }
             string conclusion = GetDiagnosisConclusion(report.Network);
             sb.AppendLine($"  - {Lang.DiagnosticTool_NetworkConclusion}: {conclusion}");
+            if (report.NetworkCheck is { } check)
+            {
+                sb.AppendLine($"  - {Lang.DiagnosticTool_NetCheck_Section}:");
+                foreach (var row in check.GetRows())
+                {
+                    string points = string.IsNullOrEmpty(row.Points) ? "" : $" [{row.Points}]";
+                    sb.AppendLine($"    - {row.Label}: {row.Value.ReplaceLineEndings("; ")}{points}");
+                }
+                sb.AppendLine($"    - {Lang.DiagnosticTool_NetCheck_Conclusion}: {check.GetConclusion()}");
+            }
             sb.AppendLine();
         }
 

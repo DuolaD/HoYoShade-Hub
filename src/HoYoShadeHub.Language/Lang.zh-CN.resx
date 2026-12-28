@@ -2544,4 +2544,121 @@
   <data name="NetworkCheck_RecheckFailed" xml:space="preserve">
     <value>仍然无法连接 GitHub，请检查你的网络连接。</value>
   </data>
+  <data name="DiagnosticTool_NetCheck_Section" xml:space="preserve">
+    <value>网络审查检测</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_RunNow" xml:space="preserve">
+    <value>立即检测</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_RunNowTip" xml:space="preserve">
+    <value>只检测，不会更改设置，也不会弹出提醒。</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Status" xml:space="preserve">
+    <value>检测状态</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusOn" xml:space="preserve">
+    <value>已启用，每次启动时自动检测</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusOff" xml:space="preserve">
+    <value>已关闭，启动时不检测</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusDoh" xml:space="preserve">
+    <value>DoH 已开启，启动时不检测</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusPausedFormat" xml:space="preserve">
+    <value>你拒绝过启用，{0} 之前不检测</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusSuggested" xml:space="preserve">
+    <value>建议启用的对话框已显示过，不会再显示</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_StatusWarningPausedFormat" xml:space="preserve">
+    <value>“没有可用方案”的提示条在 {0} 之前不显示</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Time" xml:space="preserve">
+    <value>检测时间</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_TimeAutoFormat" xml:space="preserve">
+    <value>{0}（自动检测）</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_TimeManualFormat" xml:space="preserve">
+    <value>{0}（手动检测）</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_TimeZone" xml:space="preserve">
+    <value>时区 / 系统地区</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ExitRegion" xml:space="preserve">
+    <value>出口地区</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ExitDiffersFormat" xml:space="preserve">
+    <value>{0}（与时区所在地区不一致，可能在用代理或 VPN）</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Proxy" xml:space="preserve">
+    <value>代理</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ProxyFormat" xml:space="preserve">
+    <value>系统代理：{0}，本地重定向（TUN / hosts）：{1}</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Yes" xml:space="preserve">
+    <value>有</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_No" xml:space="preserve">
+    <value>无</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Unknown" xml:space="preserve">
+    <value>未知</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_GitHub" xml:space="preserve">
+    <value>GitHub 直接访问</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Dns" xml:space="preserve">
+    <value>GitHub DNS 解析</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DnsGenuine" xml:space="preserve">
+    <value>正常</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DnsTampered" xml:space="preserve">
+    <value>被篡改</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DnsUnknown" xml:space="preserve">
+    <value>未检查或无法判断</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Score" xml:space="preserve">
+    <value>总分</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_ScoreFormat" xml:space="preserve">
+    <value>{0} 分起建议启用 DoH + ECH，{1} 分起自动启用</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DohTest" xml:space="preserve">
+    <value>DoH + ECH 访问 GitHub</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_NotTested" xml:space="preserve">
+    <value>未测试</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_NoProvider" xml:space="preserve">
+    <value>没有可用的 DoH 提供商</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Conclusion" xml:space="preserve">
+    <value>检测结论</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_NotRun" xml:space="preserve">
+    <value>本次启动后还没有完成过检测。点击“立即检测”查看得分。</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_LowFormat" xml:space="preserve">
+    <value>低于 {0} 分，不提醒</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_DohNotUsable" xml:space="preserve">
+    <value>GitHub 可以直接访问，但启用 DoH + ECH 后不行，不提醒</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Offline" xml:space="preserve">
+    <value>没有联网，不算审查，不提醒</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Suggest" xml:space="preserve">
+    <value>可能受到审查，建议启用 DoH + ECH</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Switch" xml:space="preserve">
+    <value>基本确定受到审查，自动启用 DoH + ECH</value>
+  </data>
+  <data name="DiagnosticTool_NetCheck_Unresolved" xml:space="preserve">
+    <value>可能受到审查，但 DoH + ECH 无效，提示没有可用方案</value>
+  </data>
 </root>

@@ -39,6 +39,29 @@ internal static class NetworkCheckService
     private static CancellationTokenSource _cancellation = new();
 
 
+    /// <summary>How the last check of this run came to its result; null if none ran to its end.</summary>
+    public static NetworkInterferenceReport? LastReport { get; private set; }
+
+    /// <summary>The last check ran because the user asked for it, not by itself.</summary>
+    public static bool IsLastReportManual { get; private set; }
+
+    public static bool IsRunning
+    {
+        get
+        {
+#if DEBUG
+            if (NetworkCheckPreview.IsActive)
+            {
+                return false;
+            }
+#endif
+            return _checkTask is { IsCompleted: false };
+        }
+    }
+
+    private static DohProvider? PreferredProvider => AppConfig.DohAutoSelect ? null : AppConfig.DohProvider;
+
+
     /// <summary>
     /// Starts the check in the background, the first time the main window opens. During first setup it waits for
     /// <see cref="StartForSetup"/> instead. Never throws.
@@ -65,7 +88,7 @@ internal static class NetworkCheckService
         }
 
         // Let the window show up first.
-        _checkTask = CheckAsync(StartDelay, _cancellation.Token);
+        _checkTask = CheckAsync(StartDelay, isManual: false, _cancellation.Token);
         try
         {
             var result = await GetResultAsync();
@@ -147,7 +170,10 @@ internal static class NetworkCheckService
     /// Starts a new check now, unless one is running. First setup: called when the user leaves the welcome page, once the settings are saved. The next pages ask for
     /// the result.
     /// </summary>
-    public static void StartForSetup()
+    public static void StartForSetup() => StartNow(isManual: false);
+
+
+    private static void StartNow(bool isManual)
     {
         if (_checkTask is { IsCompleted: false })
         {
@@ -161,7 +187,7 @@ internal static class NetworkCheckService
 #endif
         // The switch may have been turned off and on again on the welcome page.
         _cancellation = new();
-        _checkTask = CheckAsync(TimeSpan.Zero, _cancellation.Token);
+        _checkTask = CheckAsync(TimeSpan.Zero, isManual, _cancellation.Token);
     }
 
 
@@ -175,12 +201,43 @@ internal static class NetworkCheckService
             return GetResultAsync();
         }
 #endif
-        StartForSetup();
+        StartNow(isManual: true);
         return GetResultAsync();
     }
 
 
-    private static async Task<NetworkInterferenceResult> CheckAsync(TimeSpan delay, CancellationToken cancellationToken)
+    /// <summary>
+    /// For the diagnostic tool: updates <see cref="LastReport"/>, whether or not the check may run by itself now.
+    /// Changes no setting and shows no message. Waits for a check that is already running instead of starting another.
+    /// </summary>
+    public static async Task DiagnoseAsync(CancellationToken cancellationToken)
+    {
+        if (IsRunning && _checkTask is { } running)
+        {
+            var before = LastReport;
+            await running.WaitAsync(cancellationToken);
+            if (!ReferenceEquals(LastReport, before))
+            {
+                return;
+            }
+        }
+
+        var preferred = PreferredProvider;
+        NetworkInterferenceDetector.Log += WriteLog;
+        try
+        {
+            var result = await Task.Run(() => NetworkInterferenceDetector.DetectAsync(preferred, cancellationToken), cancellationToken);
+            LastReport = result.Report;
+            IsLastReportManual = true;
+        }
+        finally
+        {
+            NetworkInterferenceDetector.Log -= WriteLog;
+        }
+    }
+
+
+    private static async Task<NetworkInterferenceResult> CheckAsync(TimeSpan delay, bool isManual, CancellationToken cancellationToken)
     {
         try
         {
@@ -193,8 +250,11 @@ internal static class NetworkCheckService
             // The first service requested also sets up the log file: during first setup nothing may have done that yet.
             _ = AppConfig.GetService<RpcService>();
             NetworkInterferenceDetector.Log += WriteLog;
-            DohProvider? preferred = AppConfig.DohAutoSelect ? null : AppConfig.DohProvider;
-            return await Task.Run(() => NetworkInterferenceDetector.DetectAsync(preferred, cancellationToken), cancellationToken);
+            var preferred = PreferredProvider;
+            var result = await Task.Run(() => NetworkInterferenceDetector.DetectAsync(preferred, cancellationToken), cancellationToken);
+            LastReport = result.Report;
+            IsLastReportManual = isManual;
+            return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

@@ -1003,6 +1003,97 @@
                     </StackPanel>
                 </Border>
 
+                <!--  网络审查检测：信号、各项得分与结论  -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="18,14"
+                        Visibility="{x:Bind NetworkCardVisibility, Mode=OneWay}">
+                    <StackPanel Spacing="14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="16"
+                                          Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                          Glyph="&#xE9D9;" />
+                                <TextBlock FontSize="15"
+                                           FontWeight="SemiBold"
+                                           Text="{x:Bind lang:Lang.DiagnosticTool_NetCheck_Section}" />
+                                <ProgressRing Width="16"
+                                              Height="16"
+                                              VerticalAlignment="Center"
+                                              IsActive="{x:Bind IsCheckingCensorship}"
+                                              Visibility="{x:Bind CheckingCensorshipVisibility}" />
+                            </StackPanel>
+
+                            <Button x:Name="Button_CheckCensorship"
+                                    Grid.Column="1"
+                                    Padding="10,4"
+                                    Click="Button_CheckCensorship_Click"
+                                    CornerRadius="4"
+                                    IsEnabled="{x:Bind IsNotCheckingCensorship}"
+                                    ToolTipService.ToolTip="{x:Bind lang:Lang.DiagnosticTool_NetCheck_RunNowTip}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon FontSize="13" Glyph="&#xE72C;" />
+                                    <TextBlock FontSize="12" Text="{x:Bind lang:Lang.DiagnosticTool_NetCheck_RunNow}" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <StackPanel Spacing="8">
+                            <ItemsControl ItemsSource="{x:Bind NetworkCheckRows}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="8" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="local:NetworkCheckRow">
+                                        <Grid ColumnSpacing="24">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="165" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       Text="{x:Bind Label, Mode=OneTime}"
+                                                       TextWrapping="Wrap" />
+                                            <TextBlock Grid.Column="1"
+                                                       FontWeight="Medium"
+                                                       IsTextSelectionEnabled="True"
+                                                       Text="{x:Bind Value, Mode=OneTime}"
+                                                       TextWrapping="Wrap" />
+                                            <TextBlock Grid.Column="2"
+                                                       FontWeight="SemiBold"
+                                                       Text="{x:Bind Points, Mode=OneTime}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Grid ColumnSpacing="24">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="165" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Text="{x:Bind lang:Lang.DiagnosticTool_NetCheck_Conclusion}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1"
+                                           FontWeight="Medium"
+                                           Foreground="{x:Bind NetworkCheckConclusionBrush}"
+                                           IsTextSelectionEnabled="True"
+                                           Text="{x:Bind NetworkCheckConclusionText}"
+                                           TextWrapping="Wrap" />
+                            </Grid>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <!--  Card 5: 已安装游戏与注入配置  -->
                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

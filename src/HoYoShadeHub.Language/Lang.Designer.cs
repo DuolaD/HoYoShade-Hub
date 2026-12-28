@@ -7209,5 +7209,200 @@ namespace HoYoShadeHub.Language {
                 return ResourceManager.GetString("NetworkCheck_RecheckFailed", resourceCulture);
             }
         }
+        public static string DiagnosticTool_NetCheck_Section {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Section", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_RunNow {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_RunNow", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_RunNowTip {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_RunNowTip", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Status {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Status", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_StatusOn {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_StatusOn", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_StatusOff {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_StatusOff", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_StatusDoh {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_StatusDoh", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_StatusPausedFormat {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_StatusPausedFormat", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_StatusSuggested {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_StatusSuggested", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_StatusWarningPausedFormat {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_StatusWarningPausedFormat", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Time {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Time", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_TimeAutoFormat {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_TimeAutoFormat", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_TimeManualFormat {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_TimeManualFormat", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_TimeZone {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_TimeZone", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_ExitRegion {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_ExitRegion", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_ExitDiffersFormat {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_ExitDiffersFormat", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Proxy {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Proxy", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_ProxyFormat {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_ProxyFormat", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Yes {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Yes", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_No {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_No", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Unknown {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Unknown", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_GitHub {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_GitHub", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Dns {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Dns", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_DnsGenuine {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_DnsGenuine", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_DnsTampered {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_DnsTampered", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_DnsUnknown {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_DnsUnknown", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Score {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Score", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_ScoreFormat {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_ScoreFormat", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_DohTest {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_DohTest", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_NotTested {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_NotTested", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_NoProvider {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_NoProvider", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Conclusion {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Conclusion", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_NotRun {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_NotRun", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_LowFormat {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_LowFormat", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_DohNotUsable {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_DohNotUsable", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Offline {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Offline", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Suggest {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Suggest", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Switch {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Switch", resourceCulture);
+            }
+        }
+        public static string DiagnosticTool_NetCheck_Unresolved {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_NetCheck_Unresolved", resourceCulture);
+            }
+        }
     }
 }
