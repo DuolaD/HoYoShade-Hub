@@ -2036,6 +2036,9 @@
   <data name="DiagnosticTool_Off" xml:space="preserve">
     <value>关闭</value>
   </data>
+  <data name="DiagnosticTool_Ipv4NotDetected" xml:space="preserve">
+    <value>未检测到 / 无 IPv4 出口</value>
+  </data>
   <data name="DiagnosticTool_Ipv6NotDetected" xml:space="preserve">
     <value>未检测到 / 无 IPv6 出口</value>
   </data>

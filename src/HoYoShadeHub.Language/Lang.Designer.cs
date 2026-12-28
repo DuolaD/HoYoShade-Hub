@@ -6006,6 +6006,15 @@ namespace HoYoShadeHub.Language {
 
 
         /// <summary>
+        ///   查找类似 Not detected / No IPv4 outbound 的本地化字符串。
+        /// </summary>
+        public static string DiagnosticTool_Ipv4NotDetected {
+            get {
+                return ResourceManager.GetString("DiagnosticTool_Ipv4NotDetected", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 Not detected / No IPv6 outbound 的本地化字符串。
         /// </summary>
         public static string DiagnosticTool_Ipv6NotDetected {

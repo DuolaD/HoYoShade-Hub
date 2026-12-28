@@ -2048,6 +2048,9 @@ When the content provider supports ECH, the program will preferentially attempt 
   <data name="DiagnosticTool_Off" xml:space="preserve">
     <value>Off</value>
   </data>
+  <data name="DiagnosticTool_Ipv4NotDetected" xml:space="preserve">
+    <value>Not detected / No IPv4 outbound</value>
+  </data>
 <data name="DiagnosticTool_Ipv6NotDetected" xml:space="preserve">
     <value>Not detected / No IPv6 outbound</value>
   </data>

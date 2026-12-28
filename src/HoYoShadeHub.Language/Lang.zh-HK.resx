@@ -2047,6 +2047,9 @@ Delete 咗之後，你需要重新掃 QR Code 登入嗶哩嗶哩帳號。</value
   <data name="DiagnosticTool_Off" xml:space="preserve">
     <value>關閉</value>
   </data>
+  <data name="DiagnosticTool_Ipv4NotDetected" xml:space="preserve">
+    <value>未偵測到 / 無 IPv4 出口</value>
+  </data>
   <data name="DiagnosticTool_Ipv6NotDetected" xml:space="preserve">
     <value>未偵測到 / 無 IPv6 出口</value>
   </data>

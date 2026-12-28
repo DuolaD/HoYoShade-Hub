@@ -962,10 +962,7 @@ public sealed partial class DiagnosticToolWindow : WindowEx
         if (_currentReport?.Network == null) return;
         var net = _currentReport.Network;
 
-        string displayV4 = MaskIpAddress
-            ? (string.IsNullOrWhiteSpace(net.MaskedIpv4) ? "-" : net.MaskedIpv4)
-            : (string.IsNullOrWhiteSpace(net.Ipv4) ? "-" : net.Ipv4);
-        NetworkIpv4Text = displayV4;
+        NetworkIpv4Text = DiagnosticService.GetIpv4DisplayText(net, MaskIpAddress);
 
         if (net.HasIpv6)
         {

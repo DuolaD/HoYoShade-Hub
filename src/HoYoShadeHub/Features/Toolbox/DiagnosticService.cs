@@ -42,6 +42,7 @@ public class DiagnosticReport
 public class NetworkDiagnosticInfo
 {
     public bool IsEnabled { get; set; }
+    public bool HasIpv4 => !string.IsNullOrWhiteSpace(Ipv4);
     public string Ipv4 { get; set; } = string.Empty;
     public string MaskedIpv4 { get; set; } = string.Empty;
     public string Country { get; set; } = string.Empty;
@@ -641,10 +642,9 @@ public static class DiagnosticService
         else
         {
             bool isMasked = maskIp ?? AppConfig.DiagnosticIpMasking;
-            string v4Display = isMasked
-                ? (string.IsNullOrWhiteSpace(report.Network.MaskedIpv4) ? "-" : report.Network.MaskedIpv4)
-                : (string.IsNullOrWhiteSpace(report.Network.Ipv4) ? "-" : report.Network.Ipv4);
-            string v4Suffix = isMasked ? Lang.DiagnosticTool_Report_Ipv4MaskedSuffix : Lang.DiagnosticTool_Report_Ipv4PlainSuffix;
+            string v4Display = GetIpv4DisplayText(report.Network, isMasked);
+            string v4Suffix = !report.Network.HasIpv4 ? string.Empty
+                : isMasked ? Lang.DiagnosticTool_Report_Ipv4MaskedSuffix : Lang.DiagnosticTool_Report_Ipv4PlainSuffix;
             sb.AppendLine($"  - {Lang.DiagnosticTool_NetworkIpv4}: {v4Display}{v4Suffix}");
 
             string countryDisplay = !string.IsNullOrWhiteSpace(report.Network.CountryCode)
@@ -1846,6 +1846,16 @@ public static class DiagnosticService
         return ip;
     }
 
+    /// <summary>
+    /// Text for the outbound IPv4 row. "Not detected" is only used when a probe got through without an IPv4 address;
+    /// when every probe failed nothing is known about IPv4, so it is "-".
+    /// </summary>
+    public static string GetIpv4DisplayText(NetworkDiagnosticInfo net, bool masked)
+    {
+        if (net.HasIpv4) return masked ? MaskIpAddress(net.Ipv4) : net.Ipv4;
+        return net.DirectConnectionSuccess || net.DohEchRescueSuccess ? Lang.DiagnosticTool_Ipv4NotDetected : "-";
+    }
+
     public static string FormatCountry(string? code)
     {
         if (string.IsNullOrWhiteSpace(code)) return string.Empty;
@@ -1948,35 +1958,28 @@ public static class DiagnosticService
             using var handler = new SocketsHttpHandler
             {
                 PooledConnectionLifetime = TimeSpan.FromMinutes(1),
-                ConnectTimeout = TimeSpan.FromSeconds(3)
+                ConnectTimeout = TimeSpan.FromSeconds(3),
+                ConnectCallback = ConnectPreferIpv4Async
             };
             using var directClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
 
             var ipv6Task = DetectIpv6Async(directClient, info, cts.Token);
 
-            bool tier1Success = await TryTier1CloudflareMetaAsync(directClient, info, cts.Token);
-            if (!tier1Success)
+            var result = await TryTier1CloudflareMetaAsync(directClient, info, cts.Token);
+            if (result != NetworkProbeResult.Ipv4Found)
             {
-                _logger.LogInformation("Network diag: Tier 1 failed/timed out. Falling back to Tier 2 (icanhazip + ip-api).");
-                bool tier2Success = await TryTier2IcanhazipAndIpApiAsync(directClient, info, cts.Token);
-                if (!tier2Success)
+                _logger.LogInformation("Network diag: Tier 1 gave no IPv4 ({Result}). Falling back to Tier 2 (icanhazip + ip-api).", result);
+                if (await TryTier2IcanhazipAndIpApiAsync(directClient, info, cts.Token))
                 {
-                    _logger.LogInformation("Network diag: Tier 2 failed. Falling back to Tier 3 (Cloudflare Trace).");
-                    bool tier3Success = await TryTier3CloudflareTraceAsync(directClient, info, cts.Token);
-                    if (tier3Success)
-                    {
-                        info.DirectConnectionSuccess = true;
-                    }
-                }
-                else
-                {
-                    info.DirectConnectionSuccess = true;
+                    result = NetworkProbeResult.Ipv4Found;
                 }
             }
-            else
+            if (result == NetworkProbeResult.Failed)
             {
-                info.DirectConnectionSuccess = true;
+                _logger.LogInformation("Network diag: Tier 2 failed. Falling back to Tier 3 (Cloudflare Trace).");
+                result = await TryTier3CloudflareTraceAsync(directClient, info, cts.Token);
             }
+            info.DirectConnectionSuccess = result != NetworkProbeResult.Failed;
 
             try
             {
@@ -2006,7 +2009,78 @@ public static class DiagnosticService
         return info;
     }
 
-    private static async Task<bool> TryTier1CloudflareMetaAsync(HttpClient client, NetworkDiagnosticInfo info, CancellationToken ct)
+    private enum NetworkProbeResult
+    {
+        Failed,
+
+        /// <summary>The server answered, but it saw an IPv6 client address (no IPv4, or a proxy that goes out over IPv6).</summary>
+        ReachedWithoutIpv4,
+
+        Ipv4Found,
+    }
+
+    /// <summary>Probe hosts that have both A and AAAA records and report the address they were reached from.</summary>
+    private static readonly HashSet<string> _dualStackProbeHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "speed.cloudflare.com",
+        "www.cloudflare.com",
+    };
+
+    /// <summary>
+    /// Connects to <see cref="_dualStackProbeHosts"/> over IPv4 first, and over any address family only when that fails,
+    /// so that a network without IPv4 is still seen as reachable. With a system proxy the endpoint is the proxy itself,
+    /// which is connected to as usual.
+    /// </summary>
+    private static async ValueTask<Stream> ConnectPreferIpv4Async(SocketsHttpConnectionContext context, CancellationToken ct)
+    {
+        var endPoint = context.DnsEndPoint;
+        if (_dualStackProbeHosts.Contains(endPoint.Host))
+        {
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(TimeSpan.FromSeconds(2));
+                var addresses = await Dns.GetHostAddressesAsync(endPoint.Host, System.Net.Sockets.AddressFamily.InterNetwork, cts.Token);
+                if (addresses.Length > 0)
+                {
+                    return await ConnectSocketAsync(
+                        new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp),
+                        (socket, token) => socket.ConnectAsync(addresses, endPoint.Port, token),
+                        cts.Token);
+                }
+            }
+            catch (Exception) when (!ct.IsCancellationRequested) { }
+        }
+
+        return await ConnectSocketAsync(
+            new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp),
+            (socket, token) => socket.ConnectAsync(endPoint, token),
+            ct);
+    }
+
+    private static async Task<Stream> ConnectSocketAsync(System.Net.Sockets.Socket socket, Func<System.Net.Sockets.Socket, CancellationToken, ValueTask> connect, CancellationToken ct)
+    {
+        try
+        {
+            socket.NoDelay = true;
+            await connect(socket, ct);
+            return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    private static bool IsIpv4Address(string? ip)
+    {
+        return ip != null
+            && Regex.IsMatch(ip, @"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$")
+            && IPAddress.TryParse(ip, out _);
+    }
+
+    private static async Task<NetworkProbeResult> TryTier1CloudflareMetaAsync(HttpClient client, NetworkDiagnosticInfo info, CancellationToken ct)
     {
         try
         {
@@ -2015,17 +2089,27 @@ public static class DiagnosticService
             request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) HoYoShadeHub");
 
             using var resp = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!resp.IsSuccessStatusCode) return false;
+            if (!resp.IsSuccessStatusCode) return NetworkProbeResult.Failed;
 
             var json = await resp.Content.ReadAsStringAsync(ct);
-            if (string.IsNullOrWhiteSpace(json) || json.Trim() == "{}") return false;
+            if (string.IsNullOrWhiteSpace(json) || json.Trim() == "{}") return NetworkProbeResult.Failed;
 
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            if (!root.TryGetProperty("clientIp", out var ipElem)) return false;
+            if (!root.TryGetProperty("clientIp", out var ipElem)) return NetworkProbeResult.Failed;
 
             string? ip = ipElem.GetString();
-            if (string.IsNullOrWhiteSpace(ip)) return false;
+            if (string.IsNullOrWhiteSpace(ip)) return NetworkProbeResult.Failed;
+
+            if (root.TryGetProperty("colo", out var coloElem) && coloElem.TryGetProperty("iata", out var iataElem))
+            {
+                info.CloudflareColo = iataElem.GetString() ?? "";
+            }
+
+            info.SuccessfulTier = "Cloudflare Speed Meta (Tier 1)";
+
+            // The location and ASN belong to clientIp, so with an IPv6 address none of them may go in the IPv4 fields.
+            if (!IsIpv4Address(ip)) return NetworkProbeResult.ReachedWithoutIpv4;
 
             info.Ipv4 = ip;
             info.MaskedIpv4 = MaskIpAddress(ip);
@@ -2057,17 +2141,11 @@ public static class DiagnosticService
                 info.AsOrganization = orgElem.GetString() ?? "";
             }
 
-            if (root.TryGetProperty("colo", out var coloElem) && coloElem.TryGetProperty("iata", out var iataElem))
-            {
-                info.CloudflareColo = iataElem.GetString() ?? "";
-            }
-
-            info.SuccessfulTier = "Cloudflare Speed Meta (Tier 1)";
-            return true;
+            return NetworkProbeResult.Ipv4Found;
         }
         catch
         {
-            return false;
+            return NetworkProbeResult.Failed;
         }
     }
 
@@ -2076,16 +2154,17 @@ public static class DiagnosticService
         try
         {
             string? ip = null;
-            // 1. Fetch IP from icanhazip (Cloudflare-owned)
+            // 1. Fetch IP from icanhazip (Cloudflare-owned). Both hosts used here only have A records,
+            //    so the answer is IPv4 even through a proxy that prefers IPv6.
             try
             {
-                using var req1 = new HttpRequestMessage(HttpMethod.Get, "https://icanhazip.com");
+                using var req1 = new HttpRequestMessage(HttpMethod.Get, "https://ipv4.icanhazip.com");
                 req1.Headers.UserAgent.ParseAdd("curl/8.0.0");
                 using var resp1 = await client.SendAsync(req1, ct);
                 if (resp1.IsSuccessStatusCode)
                 {
                     string raw = (await resp1.Content.ReadAsStringAsync(ct)).Trim();
-                    if (Regex.IsMatch(raw, @"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$"))
+                    if (IsIpv4Address(raw))
                     {
                         ip = raw;
                     }
@@ -2104,7 +2183,7 @@ public static class DiagnosticService
                     if (resp2.IsSuccessStatusCode)
                     {
                         string raw = (await resp2.Content.ReadAsStringAsync(ct)).Trim();
-                        if (Regex.IsMatch(raw, @"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$"))
+                        if (IsIpv4Address(raw))
                         {
                             ip = raw;
                         }
@@ -2158,16 +2237,16 @@ public static class DiagnosticService
         }
     }
 
-    private static async Task<bool> TryTier3CloudflareTraceAsync(HttpClient client, NetworkDiagnosticInfo info, CancellationToken ct)
+    private static async Task<NetworkProbeResult> TryTier3CloudflareTraceAsync(HttpClient client, NetworkDiagnosticInfo info, CancellationToken ct)
     {
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, "https://www.cloudflare.com/cdn-cgi/trace");
             using var resp = await client.SendAsync(req, ct);
-            if (!resp.IsSuccessStatusCode) return false;
+            if (!resp.IsSuccessStatusCode) return NetworkProbeResult.Failed;
 
             string trace = await resp.Content.ReadAsStringAsync(ct);
-            if (string.IsNullOrWhiteSpace(trace)) return false;
+            if (string.IsNullOrWhiteSpace(trace)) return NetworkProbeResult.Failed;
 
             var lines = trace.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             string? ip = null;
@@ -2184,7 +2263,13 @@ public static class DiagnosticService
                 else if (k.Equals("colo", StringComparison.OrdinalIgnoreCase)) colo = v;
             }
 
-            if (string.IsNullOrWhiteSpace(ip)) return false;
+            if (string.IsNullOrWhiteSpace(ip)) return NetworkProbeResult.Failed;
+
+            if (!string.IsNullOrWhiteSpace(colo)) info.CloudflareColo = colo;
+
+            info.SuccessfulTier = "Cloudflare Trace (Tier 3)";
+
+            if (!IsIpv4Address(ip)) return NetworkProbeResult.ReachedWithoutIpv4;
 
             info.Ipv4 = ip;
             info.MaskedIpv4 = MaskIpAddress(ip);
@@ -2193,14 +2278,11 @@ public static class DiagnosticService
                 info.CountryCode = loc;
                 info.Country = FormatCountry(loc);
             }
-            if (!string.IsNullOrWhiteSpace(colo)) info.CloudflareColo = colo;
-
-            info.SuccessfulTier = "Cloudflare Trace (Tier 3)";
-            return true;
+            return NetworkProbeResult.Ipv4Found;
         }
         catch
         {
-            return false;
+            return NetworkProbeResult.Failed;
         }
     }
 
@@ -2361,13 +2443,18 @@ public static class DiagnosticService
             using var handler = DohService.CreateSocketsHttpHandler(provider: provider, enabled: true, enableEch: true);
             using var rescueClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
 
-            bool success = await TryTier1CloudflareMetaAsync(rescueClient, info, ct);
-            if (!success)
+            var result = await TryTier1CloudflareMetaAsync(rescueClient, info, ct);
+            if (result == NetworkProbeResult.Failed)
             {
-                success = await TryTier3CloudflareTraceAsync(rescueClient, info, ct);
+                result = await TryTier3CloudflareTraceAsync(rescueClient, info, ct);
+            }
+            if (result == NetworkProbeResult.ReachedWithoutIpv4)
+            {
+                // DoH works, but the connection went over IPv6: ask an IPv4-only host for the IPv4 address.
+                await TryTier2IcanhazipAndIpApiAsync(rescueClient, info, ct);
             }
 
-            if (success)
+            if (result != NetworkProbeResult.Failed)
             {
                 info.DohEchRescueSuccess = true;
                 info.DohEchRescueDetails = string.Format(Lang.DiagnosticTool_DohRescueDetails_SuccessWithProvider, providerName);
